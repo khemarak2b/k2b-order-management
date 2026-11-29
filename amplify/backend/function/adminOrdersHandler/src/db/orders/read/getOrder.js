@@ -1,6 +1,7 @@
 const getAdminChangeLog = require("./getAdminChangeLog");
 
-const getOrder = async (pool, id) => {
+// A1.10: only an order of the admin's tenant.
+const getOrder = async (pool, id, tenantId) => {
   const client = await pool.connect();
   const schema = process.env.ENVIRONMENT;
 
@@ -20,9 +21,9 @@ const getOrder = async (pool, id) => {
         FROM ${schema}.orders o
         LEFT JOIN ${schema}.admin_users au ON au.id = o.created_by_admin_id
         LEFT JOIN ${schema}.pricing_profiles pp ON pp.id = o.pricing_profile_id
-        WHERE o.id = $1
+        WHERE o.id = $1 AND o.tenant_id = $2
       `,
-      [id],
+      [id, tenantId],
     );
 
     if (orderResult.rows.length === 0) {

@@ -1,4 +1,6 @@
-const createInvoice = async (pool, data) => {
+// A1.10: the invoice and its lines are written in `tenantId`, the order's tenant.
+const createInvoice = async (pool, data, tenantId) => {
+  if (!tenantId) throw new Error("createInvoice needs the tenant");
   const client = await pool.connect();
   const schema = process.env.ENVIRONMENT;
 
@@ -43,11 +45,11 @@ const createInvoice = async (pool, data) => {
         amount_due, currency_code, status, payment_status,
         billing_address, shipping_address, po_number, payment_terms_days,
         payment_method, notes, terms_and_conditions,
-        customer_details, company_details, metadata, created_by
+        customer_details, company_details, metadata, created_by, tenant_id
       ) VALUES (
         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
         $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21,
-        $22, $23, $24, $25
+        $22, $23, $24, $25, $26
       )
       RETURNING *
     `;
@@ -78,6 +80,7 @@ const createInvoice = async (pool, data) => {
       company_details ? JSON.stringify(company_details) : null,
       metadata ? JSON.stringify(metadata) : null,
       data.created_by || null,
+      tenantId,
     ]);
 
     const invoice = result.rows[0];
@@ -88,11 +91,11 @@ const createInvoice = async (pool, data) => {
       for (const item of line_items) {
         const itemQuery = `
           INSERT INTO ${schema}.invoice_line_items (
-            invoice_id, order_item_id, product_id, product_name, product_sku,
+            tenant_id, invoice_id, order_item_id, product_id, product_name, product_sku,
             variant_id, variant_name, quantity, unit_price, line_total,
             gst_amount, gst_included, discount_percent, discount_amount,
             description, notes, metadata
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+          ) VALUES ($18, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
           RETURNING *
         `;
 
@@ -114,6 +117,7 @@ const createInvoice = async (pool, data) => {
           item.description || null,
           item.notes || null,
           item.metadata ? JSON.stringify(item.metadata) : null,
+          tenantId,
         ]);
 
         lineItemsResult.push(itemResult.rows[0]);

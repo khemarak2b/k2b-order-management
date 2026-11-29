@@ -18,6 +18,9 @@ const updateCartItem = require("../db/cart/update/updateCartItem");
 const createCart = require("../db/cart/create/createCart");
 
 // Records every query and answers just enough for the cart functions to finish.
+// A1.10: carts and their items are written in the caller's tenant.
+const TENANT = "11111111-1111-1111-1111-111111111111";
+
 function fakePool() {
   const queries = [];
   const client = {
@@ -51,11 +54,11 @@ test("updateCartItem with no allowed field is a 400 and runs no SQL", async () =
 
 test("addCartItem drops unknown and injected keys", async () => {
   const { pool, queries } = fakePool();
-  await addCartItem(pool, 1, { product_id: 2, variant_id: 3, quantity: 1, cart_id: 99, id: 4, [INJECTION]: 0 });
+  await addCartItem(pool, 1, { product_id: 2, variant_id: 3, quantity: 1, cart_id: 99, id: 4, tenant_id: "x", [INJECTION]: 0 }, TENANT);
   const insert = queries.find((q) => /INSERT INTO .*cart_items/.test(q.sql));
-  assert.match(insert.sql, /\(cart_id, product_id, variant_id, quantity\)/);
+  assert.match(insert.sql, /\(tenant_id, cart_id, product_id, variant_id, quantity\)/);
   assert.doesNotMatch(insert.sql, /SELECT 1/);
-  assert.deepEqual(insert.values, [7, 2, 3, 1]);
+  assert.deepEqual(insert.values, [TENANT, 7, 2, 3, 1]);
 });
 
 test("createCart inserts the cart by user_id and filters item keys", async () => {
@@ -63,8 +66,9 @@ test("createCart inserts the cart by user_id and filters item keys", async () =>
   await createCart(pool, {
     cart: { user_id: 1 },
     cart_items: [{ product_id: 2, quantity: 1, [INJECTION]: 0 }],
-  });
+  }, TENANT);
   const insert = queries.find((q) => /INSERT INTO .*cart_items/.test(q.sql));
-  assert.match(insert.sql, /\(cart_id,product_id,quantity\)/);
+  assert.match(insert.sql, /\(tenant_id,cart_id,product_id,quantity\)/);
+  assert.equal(insert.values[0], TENANT);
   assert.doesNotMatch(insert.sql, /SELECT 1/);
 });

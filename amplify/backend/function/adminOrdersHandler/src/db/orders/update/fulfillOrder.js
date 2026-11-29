@@ -11,14 +11,17 @@ const createHttpError = (statusCode, message) => {
  * Shopify location(s) fulfilled each order item (a line item's quantity may
  * be split across multiple locations).
  */
-const fulfillOrder = async (pool, { orderId, trackingNumber, trackingUrl, items }) => {
+const fulfillOrder = async (pool, { orderId, tenantId, trackingNumber, trackingUrl, items }) => {
   const client = await pool.connect();
   const schema = process.env.ENVIRONMENT;
 
   try {
     await client.query("BEGIN");
 
-    const orderResult = await client.query(`SELECT * FROM ${schema}.orders WHERE id = $1 FOR UPDATE`, [orderId]);
+    const orderResult = await client.query(`SELECT * FROM ${schema}.orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE`, [
+      orderId,
+      tenantId,
+    ]);
     if (orderResult.rows.length === 0) {
       throw createHttpError(404, "Order not found");
     }
@@ -70,16 +73,16 @@ const fulfillOrder = async (pool, { orderId, trackingNumber, trackingUrl, items 
     for (const item of items) {
       for (const split of item.splits || []) {
         await client.query(
-          `INSERT INTO ${schema}.order_item_fulfillments (order_item_id, shopify_location_id, location_name, quantity)
-           VALUES ($1, $2, $3, $4)`,
-          [item.orderItemId, split.shopifyLocationId, split.locationName || null, split.quantity],
+          `INSERT INTO ${schema}.order_item_fulfillments (tenant_id, order_item_id, shopify_location_id, location_name, quantity)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [order.tenant_id, item.orderItemId, split.shopifyLocationId, split.locationName || null, split.quantity],
         );
       }
     }
 
     await client.query("COMMIT");
 
-    return await getOrder(pool, orderId);
+    return await getOrder(pool, orderId, tenantId);
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;

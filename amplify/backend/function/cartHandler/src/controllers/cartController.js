@@ -15,7 +15,7 @@ exports.getCart = async (req, res) => {
       return res.status(400).json({ error: "User ID is required" });
     }
 
-    const cart = await cartDb.getCart(req.pool, userId);
+    const cart = await cartDb.getCart(req.pool, userId, req.tenantId);
 
     if (!cart) {
       return res.status(404).json({ error: "Cart not found" });
@@ -36,8 +36,8 @@ exports.deleteCart = async (req, res) => {
       return res.status(400).json({ error: "User ID is required" });
     }
 
-    const cart = await cartDb.getCart(req.pool, userId);
-    const deleted = await cartDb.deleteCart(req.pool, userId);
+    const cart = await cartDb.getCart(req.pool, userId, req.tenantId);
+    const deleted = await cartDb.deleteCart(req.pool, userId, req.tenantId);
 
     if (!deleted) {
       return res.status(404).json({ error: "Cart not found" });
@@ -75,7 +75,7 @@ exports.createCart = async (req, res) => {
       cart_items: Array.isArray(cartItems) ? cartItems.map((item) => toSnakeCase(item)) : [],
     };
 
-    const result = await cartDb.createCart(req.pool, dbData);
+    const result = await cartDb.createCart(req.pool, dbData, req.tenantId);
     const { cartCreated, ...responseResult } = result;
 
     if (cartCreated) {
@@ -118,9 +118,9 @@ exports.addCartItem = async (req, res) => {
       return res.status(400).json({ error: "Item data is required" });
     }
 
-    const existingCart = await cartDb.getCart(req.pool, userId);
+    const existingCart = await cartDb.getCart(req.pool, userId, req.tenantId);
     const dbData = toSnakeCase(itemData);
-    const item = await cartDb.addCartItem(req.pool, userId, dbData);
+    const item = await cartDb.addCartItem(req.pool, userId, dbData, req.tenantId);
 
     if (!existingCart) {
       await auditCartEvent(req, {
@@ -160,7 +160,7 @@ exports.updateCartItem = async (req, res) => {
       return res.status(400).json({ error: "Update data is required" });
     }
 
-    const cart = await cartDb.getCart(req.pool, userId);
+    const cart = await cartDb.getCart(req.pool, userId, req.tenantId);
     const previousItem = findCartItem(cart, itemId);
     if (!previousItem) {
       return res.status(404).json({ error: "Cart item not found" });
@@ -196,7 +196,7 @@ exports.deleteCartItem = async (req, res) => {
       return res.status(400).json({ error: "User ID and Item ID are required" });
     }
 
-    const cart = await cartDb.getCart(req.pool, userId);
+    const cart = await cartDb.getCart(req.pool, userId, req.tenantId);
     const item = findCartItem(cart, itemId);
     if (!item) {
       return res.status(404).json({ error: "Cart item not found" });

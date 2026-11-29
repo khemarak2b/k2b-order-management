@@ -13,14 +13,15 @@ const getReservedQuantityByVariant = require("../db/orders/read/getReservedQuant
  * @param {import('pg').Pool} pool
  * @param {Array<{variantId: number|string, quantity: number}>} items
  */
-async function validateStockAvailability(pool, items) {
+// A1.10: `tenantId` is the order's tenant.
+async function validateStockAvailability(pool, items, tenantId) {
   const variantIds = [...new Set((items || []).map((item) => Number(item.variantId)).filter(Boolean))];
   if (variantIds.length === 0) {
     return;
   }
 
-  const liveStock = await getLiveStockForVariants(variantIds);
-  const reserved = await getReservedQuantityByVariant(pool, variantIds);
+  const liveStock = await getLiveStockForVariants(variantIds, tenantId);
+  const reserved = await getReservedQuantityByVariant(pool, variantIds, tenantId);
 
   const insufficient = [];
   for (const item of items) {

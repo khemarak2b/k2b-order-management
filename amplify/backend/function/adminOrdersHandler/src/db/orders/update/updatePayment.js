@@ -1,11 +1,13 @@
 const { assertSafeColumns } = require("/opt/nodejs/utils/sqlColumns");
 
-const updatePayment = async (pool, data) => {
+// A1.10: only a payment of the admin's tenant.
+const updatePayment = async (pool, data, tenantId) => {
   const client = await pool.connect();
   const schema = process.env.ENVIRONMENT;
 
   try {
-    const { id, ...fields } = data;
+    // The tenant never changes through an update (A1.10).
+    const { id, tenant_id: _tenant, ...fields } = data;
     // Keys come from the request body, so refuse anything that is not a plain column name.
     const columns = assertSafeColumns(Object.keys(fields));
     const values = Object.values(fields);
@@ -19,11 +21,11 @@ const updatePayment = async (pool, data) => {
     const query = `
       UPDATE ${schema}.payments
       SET ${setClause}, updated_at = NOW()
-      WHERE id = $${columns.length + 1}
+      WHERE id = $${columns.length + 1} AND tenant_id = $${columns.length + 2}
       RETURNING *
     `;
 
-    const result = await client.query(query, [...values, id]);
+    const result = await client.query(query, [...values, id, tenantId]);
     return result.rows[0] || null;
   } finally {
     client.release();

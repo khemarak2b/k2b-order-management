@@ -1,4 +1,6 @@
-const getUserInvoices = async (pool, userId, filters = {}) => {
+// A1.10: a user's invoices within `tenantId`.
+const getUserInvoices = async (pool, userId, filters = {}, tenantId) => {
+  if (!tenantId) throw new Error("getUserInvoices needs the tenant");
   const client = await pool.connect();
   const schema = process.env.ENVIRONMENT;
 
@@ -12,11 +14,11 @@ const getUserInvoices = async (pool, userId, filters = {}) => {
         amount_paid, amount_due, currency_code, status, payment_status,
         created_at, updated_at
       FROM ${schema}.invoices
-      WHERE user_id = $1 AND deleted_at IS NULL
+      WHERE user_id = $1 AND tenant_id = $2 AND deleted_at IS NULL
     `;
 
-    const params = [userId];
-    let paramCount = 1;
+    const params = [String(userId), tenantId];
+    let paramCount = 2;
 
     if (status) {
       paramCount++;

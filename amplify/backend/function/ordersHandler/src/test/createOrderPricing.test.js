@@ -5,6 +5,10 @@ const test = require("node:test");
 process.env.ENVIRONMENT = "dev";
 const createOrder = require("../db/orders/create/createOrder");
 
+// A1.10: orders are created in the caller's tenant.
+const TENANT = "11111111-1111-1111-1111-111111111111";
+const create = (pool, data) => createOrder(pool, data, TENANT);
+
 const VARIANTS = {
   11: { id: 11, product_id: 1, price: "12.50" },
   12: { id: 12, product_id: 2, price: "3.10" },
@@ -44,7 +48,7 @@ const baseOrder = {
 
 test("totals come from database prices, not from the client", async () => {
   const { pool, calls } = fakePool();
-  const result = await createOrder(pool, {
+  const result = await create(pool, {
     ...baseOrder,
     total_amount: 0.01,
     subtotal: 0.01,
@@ -68,7 +72,7 @@ test("totals come from database prices, not from the client", async () => {
 
 test("charges the wholesale price checkout shows, falling back to the variant price", async () => {
   const { pool, calls } = fakePool();
-  await createOrder(pool, { ...baseOrder, order_items: [{ variant_id: 11, quantity: 1 }] });
+  await create(pool, { ...baseOrder, order_items: [{ variant_id: 11, quantity: 1 }] });
   const priceQuery = calls.find((c) => c.sql.includes("FROM dev.product_variants"));
   assert.match(
     priceQuery.sql.replace(/\s+/g, " "),
@@ -79,7 +83,7 @@ test("charges the wholesale price checkout shows, falling back to the variant pr
 
 test("the product comes from the variant, not from the client", async () => {
   const { pool, calls } = fakePool();
-  await createOrder(pool, { ...baseOrder, order_items: [{ variant_id: 11, product_id: 999, quantity: 1 }] });
+  await create(pool, { ...baseOrder, order_items: [{ variant_id: 11, product_id: 999, quantity: 1 }] });
   const itemInsert = calls.find((c) => c.sql.includes("INSERT INTO dev.order_items"));
   assert.ok(itemInsert.params.includes(1));
   assert.ok(!itemInsert.params.includes(999));
@@ -87,7 +91,7 @@ test("the product comes from the variant, not from the client", async () => {
 
 test("unknown item fields cannot become SQL columns", async () => {
   const { pool, calls } = fakePool();
-  await createOrder(pool, {
+  await create(pool, {
     ...baseOrder,
     order_items: [{ variant_id: 11, quantity: 1, "line_total) VALUES (1); DROP TABLE x; --": 1 }],
   });
@@ -103,11 +107,11 @@ test("bad quantities and unknown variants are refused with a 400", async () => {
     { variant_id: 404, quantity: 1 },
   ]) {
     const { pool } = fakePool();
-    await assert.rejects(createOrder(pool, { ...baseOrder, order_items: [item] }), (error) => error.statusCode === 400);
+    await assert.rejects(create(pool, { ...baseOrder, order_items: [item] }), (error) => error.statusCode === 400);
   }
 });
 
 test("an order with no items is refused", async () => {
   const { pool } = fakePool();
-  await assert.rejects(createOrder(pool, { ...baseOrder, order_items: [] }), (error) => error.statusCode === 400);
+  await assert.rejects(create(pool, { ...baseOrder, order_items: [] }), (error) => error.statusCode === 400);
 });

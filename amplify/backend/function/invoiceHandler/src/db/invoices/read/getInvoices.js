@@ -1,4 +1,7 @@
-const getInvoices = async (pool, filters = {}) => {
+// A1.10: always limited to `tenantId`. (It also selected customer_name and customer_email, which the
+// invoices table has never had, so the admin list was always a 500.)
+const getInvoices = async (pool, filters = {}, tenantId) => {
+  if (!tenantId) throw new Error("getInvoices needs the tenant");
   const client = await pool.connect();
   const schema = process.env.ENVIRONMENT;
 
@@ -10,13 +13,13 @@ const getInvoices = async (pool, filters = {}) => {
         id, invoice_number, order_id, user_id, invoice_date, due_date,
         subtotal, gst_amount, discount_amount, total_amount,
         amount_paid, amount_due, currency_code, status, payment_status,
-        customer_name, customer_email, created_at, updated_at
+        created_at, updated_at
       FROM ${schema}.invoices
-      WHERE deleted_at IS NULL
+      WHERE deleted_at IS NULL AND tenant_id = $1
     `;
 
-    const params = [];
-    let paramCount = 0;
+    const params = [tenantId];
+    let paramCount = 1;
 
     if (user_id) {
       paramCount++;

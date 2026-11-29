@@ -1,8 +1,11 @@
-const getOrderByNumber = async (pool, orderNumber) => {
+/** The order with this number, if it is within `scope` (A1.10). */
+const getOrderByNumber = async (pool, orderNumber, scope) => {
   const client = await pool.connect();
   const schema = process.env.ENVIRONMENT;
 
   try {
+    const params = [orderNumber];
+    const inScope = scope("o", params);
     const orderResult = await client.query(
       `
         SELECT
@@ -15,9 +18,9 @@ const getOrderByNumber = async (pool, orderNumber) => {
           au.email AS created_by_admin_email
         FROM ${schema}.orders o
         LEFT JOIN ${schema}.admin_users au ON au.id = o.created_by_admin_id
-        WHERE o.order_number = $1
+        WHERE o.order_number = $1 AND ${inScope}
       `,
-      [orderNumber],
+      params,
     );
 
     if (orderResult.rows.length === 0) {

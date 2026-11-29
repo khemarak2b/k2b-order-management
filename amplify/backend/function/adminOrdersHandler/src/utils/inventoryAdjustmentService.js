@@ -29,7 +29,7 @@ async function getInventoryAdjustToken() {
  * @param {string} params.orderNumber
  * @param {Array<{variantId: number, shopifyLocationId: string, quantity: number}>} params.items
  */
-async function adjustShopifyInventoryForOrder({ orderId, orderNumber, items }) {
+async function adjustShopifyInventoryForOrder({ orderId, orderNumber, tenantId, items }) {
   if (!Array.isArray(items) || items.length === 0) {
     return { requested: false, reason: "no-items" };
   }
@@ -41,7 +41,7 @@ async function adjustShopifyInventoryForOrder({ orderId, orderNumber, items }) {
     const response = await fetch(`${apiUrl}/inventory-adjustments`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Inventory-Adjust-Token": token },
-      body: JSON.stringify({ orderId, orderNumber, items }),
+      body: JSON.stringify({ orderId, orderNumber, tenantId, items }),
     });
 
     const body = await response.json().catch(() => ({}));
@@ -83,14 +83,14 @@ async function adjustShopifyInventoryForOrder({ orderId, orderNumber, items }) {
  * @param {number[]} variantIds
  * @returns {Promise<Array<{variantId: number, tracked: boolean, availableQuantity: number|null}>>}
  */
-async function getLiveStockForVariants(variantIds) {
+async function getLiveStockForVariants(variantIds, tenantId) {
   const apiUrl = getProductManagementApiUrl();
   const token = await getInventoryAdjustToken();
 
   const response = await fetch(`${apiUrl}/inventory-adjustments/live-stock`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Inventory-Adjust-Token": token },
-    body: JSON.stringify({ variantIds }),
+    body: JSON.stringify({ variantIds, tenantId }),
   });
 
   if (!response.ok) {

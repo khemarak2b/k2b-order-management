@@ -1,27 +1,20 @@
 const express = require("express");
 const router = express.Router();
 const cartController = require("../controllers/cartController");
-const { authMiddleware } = require("/opt/nodejs/middleware/authMiddleware");
-const { createOwnershipMiddleware, requireUserIdMatch } = require("/opt/nodejs/middleware/authorizationMiddleware");
+const access = require("../access");
 
-// Apply auth middleware to all routes
-router.use(authMiddleware);
-
-// Create reusable middleware for carts
-const requireCartOwnership = createOwnershipMiddleware(
-  async (req) => ({ user_id: req.params.userId }), // Simple mock since cart is identified by userId
-  "user_id",
-);
-
-const requireBodyUserIdMatch = requireUserIdMatch((req) => req.body.userId);
-const requireParamUserIdMatch = requireUserIdMatch((req) => req.params.userId);
+// Customer App only (A1.10). A cart is how a customer places an order, so it needs orders.t1.place, and
+// it is always the caller's own, in their tenant.
+const place = access.customer("orders.t1.place");
+const ownParam = access.requireSelf((req) => req.params.userId);
+const ownBody = access.requireSelf((req) => req.body?.userId);
 
 // Cart endpoints
-router.get("/:userId", requireParamUserIdMatch, cartController.getCart);
-router.post("/", requireBodyUserIdMatch, cartController.createCart);
-router.post("/:userId/items", requireParamUserIdMatch, cartController.addCartItem);
-router.put("/:userId/items/:itemId", requireParamUserIdMatch, cartController.updateCartItem);
-router.delete("/:userId/items/:itemId", requireParamUserIdMatch, cartController.deleteCartItem);
-router.delete("/:userId", requireParamUserIdMatch, cartController.deleteCart);
+router.get("/:userId", place, ownParam, cartController.getCart);
+router.post("/", place, ownBody, cartController.createCart);
+router.post("/:userId/items", place, ownParam, cartController.addCartItem);
+router.put("/:userId/items/:itemId", place, ownParam, cartController.updateCartItem);
+router.delete("/:userId/items/:itemId", place, ownParam, cartController.deleteCartItem);
+router.delete("/:userId", place, ownParam, cartController.deleteCart);
 
 module.exports = router;

@@ -1,14 +1,16 @@
 const enrichInvoiceDetails = require("./enrichInvoiceDetails");
 const getInvoiceChangeLog = require("./getInvoiceChangeLog");
 
-const getInvoiceByOrder = async (pool, orderId) => {
+// A1.10: only an invoice of `tenantId`.
+const getInvoiceByOrder = async (pool, orderId, tenantId) => {
+  if (!tenantId) throw new Error("getInvoiceByOrder needs the tenant");
   const client = await pool.connect();
   const schema = process.env.ENVIRONMENT;
 
   try {
     const result = await client.query(
-      `SELECT * FROM ${schema}.invoices WHERE order_id = $1 AND deleted_at IS NULL LIMIT 1`,
-      [orderId]
+      `SELECT * FROM ${schema}.invoices WHERE order_id = $1 AND tenant_id = $2 AND deleted_at IS NULL LIMIT 1`,
+      [orderId, tenantId]
     );
 
     if (result.rows.length === 0) {

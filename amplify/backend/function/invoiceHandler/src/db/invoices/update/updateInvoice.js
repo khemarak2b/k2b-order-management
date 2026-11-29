@@ -1,11 +1,13 @@
 const { assertSafeColumns } = require("/opt/nodejs/utils/sqlColumns");
 
-const updateInvoice = async (pool, data) => {
+// A1.10: only an invoice of `tenantId`, and the tenant never changes through an update.
+const updateInvoice = async (pool, data, tenantId) => {
+  if (!tenantId) throw new Error("updateInvoice needs the tenant");
   const client = await pool.connect();
   const schema = process.env.ENVIRONMENT;
 
   try {
-    const { id, ...updateData } = data;
+    const { id, tenant_id: _tenant, ...updateData } = data;
 
     if (!id) {
       throw new Error("Invoice ID is required");
@@ -34,13 +36,13 @@ const updateInvoice = async (pool, data) => {
       paramCount++;
     }
 
-    values.push(id);
+    values.push(id, tenantId);
 
     if (updateFields.length === 0) {
       // If no fields to update, just return current invoice
       const result = await client.query(
-        `SELECT * FROM ${schema}.invoices WHERE id = $1`,
-        [id]
+        `SELECT * FROM ${schema}.invoices WHERE id = $1 AND tenant_id = $2`,
+        [id, tenantId]
       );
       return result.rows[0];
     }
@@ -48,7 +50,7 @@ const updateInvoice = async (pool, data) => {
     const query = `
       UPDATE ${schema}.invoices
       SET ${updateFields.join(", ")}
-      WHERE id = $${paramCount}
+      WHERE id = $${paramCount} AND tenant_id = $${paramCount + 1}
       RETURNING *
     `;
 

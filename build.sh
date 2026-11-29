@@ -73,6 +73,15 @@ aws s3api get-object --bucket $BUCKET_NAME \
 cp "${K2B_PRODUCT_MANAGEMENT}-aws-exports.js" ./amplify/backend/function/adminOrdersHandler/src
 cp "${K2B_PRODUCT_MANAGEMENT}-aws-exports.js" ./amplify/backend/function/ordersHandler/src
 
+# Every handler resolves the caller from the customer and admin user pools (A1.10).
+for IDP in k2b-idp k2b-admin-idp; do
+  aws s3api get-object --bucket "${BUCKET_NAME}" \
+    --key "${DEPLOYMENT_ENV}/${IDP}/${IDP}-aws-exports.js" "${IDP}-aws-exports.js"
+  for HANDLER in ordersHandler adminOrdersHandler cartHandler invoiceHandler; do
+    cp "${IDP}-aws-exports.js" "./amplify/backend/function/${HANDLER}/src"
+  done
+done
+
 
 # Try to download team-provider-info.json from S3
 echo "Attempting to download team-provider-info.json from S3..."

@@ -1,7 +1,14 @@
 const { pickColumns } = require("/opt/nodejs/utils/sqlColumns");
 const { CART_ITEM_INSERT_COLUMNS } = require("../columns");
 
-const createCart = async (pool, data) => {
+
+// A1.4: cart lines must be the cart's tenant's products and variants. Another tenant's is a bad request.
+const asBadProduct = (err) =>
+  err?.code === "23503" && /fk_cart_items_(product|variant)/.test(err.constraint || err.message || "")
+    ? Object.assign(new Error("Product or variant not found"), { status: 400 })
+    : err;
+/** Creates (or reuses) the user's cart in `tenantId` (A1.10) and adds the items. */
+const createCart = async (pool, data, tenantId) => {
   const client = await pool.connect();
   const schema = process.env.ENVIRONMENT;
 
@@ -15,7 +22,10 @@ const createCart = async (pool, data) => {
     await client.query("BEGIN");
 
     /* ---------- CHECK IF CART EXISTS FOR USER ---------- */
-    const existingCartResult = await client.query(`SELECT id FROM ${schema}.carts WHERE user_id = $1`, [user_id]);
+    const existingCartResult = await client.query(
+      `SELECT id FROM ${schema}.carts WHERE user_id = $1 AND tenant_id = $2`,
+      [user_id, tenantId],
+    );
 
     let cartId;
     let cart;
@@ -28,9 +38,10 @@ const createCart = async (pool, data) => {
       cart = cartResult.rows[0];
     } else {
       // Create new cart
-      const resultCarts = await client.query(`INSERT INTO ${schema}.carts (user_id) VALUES ($1) RETURNING *`, [
-        user_id,
-      ]);
+      const resultCarts = await client.query(
+        `INSERT INTO ${schema}.carts (tenant_id, user_id) VALUES ($1, $2) RETURNING *`,
+        [tenantId, user_id],
+      );
       cart = resultCarts.rows[0];
       cartId = cart.id;
       cartCreated = true;
@@ -42,14 +53,16 @@ const createCart = async (pool, data) => {
       // Item keys come from the request body, so keep only known columns.
       // Columns follow the first item, as before, so omitted ones keep their defaults.
       data.cart_items = data.cart_items.map((item) => pickColumns(item, CART_ITEM_INSERT_COLUMNS));
-      const columnsCartItems = ["cart_id", ...Object.keys(data.cart_items[0])];
+      const columnsCartItems = ["tenant_id", "cart_id", ...Object.keys(data.cart_items[0])];
 
       const valuesCartItems = [];
       const placeholdersItems = data.cart_items
         .map((item) => {
           const rowPlaceholders = columnsCartItems.map((col) => {
             let value;
-            if (col === "cart_id") {
+            if (col === "tenant_id") {
+              value = tenantId;
+            } else if (col === "cart_id") {
               value = cartId;
             } else {
               value = item[col] === undefined ? null : item[col];
@@ -79,7 +92,7 @@ const createCart = async (pool, data) => {
     };
   } catch (err) {
     await client.query("ROLLBACK");
-    throw err;
+    throw asBadProduct(err);
   } finally {
     client.release();
   }

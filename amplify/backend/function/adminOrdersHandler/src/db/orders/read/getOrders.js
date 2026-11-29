@@ -1,4 +1,5 @@
-const getOrders = async (pool, userId) => {
+// A1.10: a customer's orders within the admin's tenant.
+const getOrders = async (pool, userId, tenantId) => {
   const client = await pool.connect();
   const schema = process.env.ENVIRONMENT;
 
@@ -18,7 +19,7 @@ const getOrders = async (pool, userId) => {
         FROM ${schema}.orders o
         LEFT JOIN ${schema}.admin_users au ON au.id = o.created_by_admin_id
         LEFT JOIN ${schema}.pricing_profiles pp ON pp.id = o.pricing_profile_id
-        WHERE o.user_id = $1
+        WHERE o.user_id = $1 AND o.tenant_id = $2
         ORDER BY o.created_at DESC
       `,
       [userId],

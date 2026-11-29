@@ -1,11 +1,13 @@
-const getAllOrders = async (pool, filters = {}, limit = 20, offset = 0) => {
+// A1.10: always limited to the admin's tenant.
+const getAllOrders = async (pool, filters = {}, limit = 20, offset = 0, tenantId) => {
   const client = await pool.connect();
   const schema = process.env.ENVIRONMENT;
 
   try {
     // Build WHERE clause with multiple filters
-    const whereClauses = [];
-    const params = [];
+    if (!tenantId) throw new Error("getAllOrders needs the tenant");
+    const whereClauses = ["o.tenant_id = $1"];
+    const params = [tenantId];
 
     const {
       status,

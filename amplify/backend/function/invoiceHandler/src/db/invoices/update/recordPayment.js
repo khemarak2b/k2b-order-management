@@ -1,4 +1,5 @@
-const recordPayment = async (pool, invoiceId, paymentData) => {
+// A1.10: only an invoice of `tenantId`.
+const recordPayment = async (pool, invoiceId, paymentData, tenantId) => {
   const client = await pool.connect();
   const schema = process.env.ENVIRONMENT;
 
@@ -8,8 +9,8 @@ const recordPayment = async (pool, invoiceId, paymentData) => {
     await client.query("BEGIN");
 
     // Step 1: Get invoice details including order_id
-    const invoiceQuery = `SELECT * FROM ${schema}.invoices WHERE id = $1`;
-    const invoiceResult = await client.query(invoiceQuery, [invoiceId]);
+    const invoiceQuery = `SELECT * FROM ${schema}.invoices WHERE id = $1 AND tenant_id = $2`;
+    const invoiceResult = await client.query(invoiceQuery, [invoiceId, tenantId]);
 
     if (invoiceResult.rows.length === 0) {
       throw new Error("Invoice not found");
@@ -23,8 +24,8 @@ const recordPayment = async (pool, invoiceId, paymentData) => {
     const insertPaymentQuery = `
       INSERT INTO ${schema}.invoice_payments (
         invoice_id, amount, payment_method, payment_reference,
-        payment_date, status, notes, recorded_by
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        payment_date, status, notes, recorded_by, tenant_id
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
       RETURNING *
     `;
 
@@ -37,6 +38,7 @@ const recordPayment = async (pool, invoiceId, paymentData) => {
       "completed",
       notes || null,
       recorded_by || null,
+      invoice.tenant_id,
     ]);
 
     const invoicePayment = paymentResult.rows[0];
@@ -87,11 +89,11 @@ const recordPayment = async (pool, invoiceId, paymentData) => {
       const updatePaymentQuery = `
         UPDATE ${schema}.payments
         SET status = 'completed', updated_at = NOW()
-        WHERE order_id = $1
+        WHERE order_id = $1 AND tenant_id = $2
         RETURNING *
       `;
 
-      await client.query(updatePaymentQuery, [order_id]);
+      await client.query(updatePaymentQuery, [order_id, invoice.tenant_id]);
     }
 
     await client.query("COMMIT");

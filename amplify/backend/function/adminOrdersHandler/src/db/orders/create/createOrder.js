@@ -1,6 +1,13 @@
 const { assertSafeColumns } = require("/opt/nodejs/utils/sqlColumns");
 
-const createOrder = async (pool, data) => {
+const badRequest = (message) => Object.assign(new Error(message), { statusCode: 400 });
+
+/**
+ * Creates an order for a customer of `tenantId` (A1.10): the customer, every variant and the pricing
+ * profile must be that tenant's.
+ */
+const createOrder = async (pool, data, tenantId) => {
+  if (!tenantId) throw new Error("createOrder needs the tenant");
   const client = await pool.connect();
   const schema = process.env.ENVIRONMENT;
 
@@ -19,6 +26,20 @@ const createOrder = async (pool, data) => {
     const normalizedDiscountAmount = Number(discount_amount) || 0;
 
     await client.query("BEGIN");
+
+    // orders.user_id is text with no foreign key, so the customer's tenant is checked here.
+    const customer = await client.query(`SELECT 1 FROM ${schema}.users WHERE id::text = $1 AND tenant_id = $2`, [
+      String(orderSeed.user_id),
+      tenantId,
+    ]);
+    if (customer.rows.length === 0) throw badRequest("Customer not found");
+    if (pricing_profile_id) {
+      const profile = await client.query(`SELECT 1 FROM ${schema}.pricing_profiles WHERE id = $1 AND tenant_id = $2`, [
+        pricing_profile_id,
+        tenantId,
+      ]);
+      if (profile.rows.length === 0) throw badRequest("Pricing profile not found");
+    }
 
     const enrichedItems = [];
 
@@ -45,12 +66,12 @@ const createOrder = async (pool, data) => {
         LEFT JOIN ${schema}.pricing_profile_variant_prices pvp
           ON pvp.variant_id = pv.id
          AND pvp.profile_id = $2
-        WHERE pv.id = $1
+        WHERE pv.id = $1 AND pv.tenant_id = $3
       `;
-      const variantResult = await client.query(variantQuery, [variantId, pricing_profile_id || null]);
+      const variantResult = await client.query(variantQuery, [variantId, pricing_profile_id || null, tenantId]);
 
       if (variantResult.rows.length === 0) {
-        throw new Error(`Product variant ${variantId} not found`);
+        throw badRequest(`Product variant ${variantId} not found`);
       }
 
       const variant = variantResult.rows[0];
@@ -65,6 +86,7 @@ const createOrder = async (pool, data) => {
       }
 
       enrichedItems.push({
+        tenant_id: tenantId,
         order_id: null,
         product_id: item.product_id || item.productId || variant.product_id,
         variant_id: variant.id,
@@ -85,6 +107,7 @@ const createOrder = async (pool, data) => {
 
     const orderData = {
       ...orderSeed,
+      tenant_id: tenantId,
       pricing_profile_id: pricing_profile_id || null,
       subtotal,
       tax_amount: normalizedTaxAmount,

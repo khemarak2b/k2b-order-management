@@ -14,7 +14,7 @@ const toMoney = (value) => Math.round(value * 100) / 100;
  * Prices each requested item from product_variants and returns the rows to
  * insert plus the order subtotal.
  */
-async function priceItems(client, schema, orderItems) {
+async function priceItems(client, schema, tenantId, orderItems) {
   const items = [];
   let subtotal = 0;
 
@@ -37,8 +37,8 @@ async function priceItems(client, schema, orderItems) {
               COALESCE(NULLIF(pv.wholesale_price, 0), NULLIF(p.wholesale_price, 0), pv.price) AS price
          FROM ${schema}.product_variants pv
          JOIN ${schema}.products p ON p.id = pv.product_id
-        WHERE pv.id = $1`,
-      [variantId],
+        WHERE pv.id = $1 AND pv.tenant_id = $2`,
+      [variantId, tenantId],
     );
     if (variantResult.rows.length === 0) {
       throw badRequest(`Product variant ${variantId} not found`);
@@ -70,11 +70,16 @@ async function priceItems(client, schema, orderItems) {
   return { items, subtotal: toMoney(subtotal) };
 }
 
-const createOrder = async (pool, data) => {
+/**
+ * Creates an order and its items in `tenantId` (A1.10). Items must be that tenant's variants.
+ */
+const createOrder = async (pool, data, tenantId) => {
   const { order_items, ...orderData } = data;
   if (!Array.isArray(order_items) || order_items.length === 0) {
     throw badRequest("An order needs at least one item");
   }
+
+  if (!tenantId) throw new Error("createOrder needs the tenant");
 
   const client = await pool.connect();
   const schema = process.env.ENVIRONMENT;
@@ -82,9 +87,10 @@ const createOrder = async (pool, data) => {
   try {
     await client.query("BEGIN");
 
-    const { items, subtotal } = await priceItems(client, schema, order_items);
+    const { items, subtotal } = await priceItems(client, schema, tenantId, order_items);
     const order = {
       ...orderData,
+      tenant_id: tenantId,
       subtotal,
       tax_amount: 0,
       shipping_cost: 0,
@@ -102,11 +108,11 @@ const createOrder = async (pool, data) => {
     );
     const orderId = resultOrders.rows[0].id;
 
-    const itemColumns = ["order_id", "product_id", "variant_id", "price", "quantity", "line_total", ...CLIENT_ITEM_FIELDS];
+    const itemColumns = ["tenant_id", "order_id", "product_id", "variant_id", "price", "quantity", "line_total", ...CLIENT_ITEM_FIELDS];
     const values = [];
     const rows = items.map((item) => {
       const rowPlaceholders = itemColumns.map((column) => {
-        values.push(column === "order_id" ? orderId : item[column] ?? null);
+        values.push(column === "order_id" ? orderId : column === "tenant_id" ? tenantId : item[column] ?? null);
         return `$${values.length}`;
       });
       return `(${rowPlaceholders.join(",")})`;

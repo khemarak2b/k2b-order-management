@@ -1,28 +1,19 @@
 const express = require("express");
 const router = express.Router();
 const orderController = require("../controllers/orderController");
-const { authMiddleware } = require("/opt/nodejs/middleware/authMiddleware");
-const { createOwnershipMiddleware, requireUserIdMatch } = require("/opt/nodejs/middleware/authorizationMiddleware");
+const access = require("../access");
 const orderDb = require("../db/orders");
 
-// Apply auth middleware to all routes
-router.use(authMiddleware);
+// Customer App only (A1.10). Every order is looked up within the caller's scope from the permission
+// matrix: their own orders, or their organisation's (A1.5). Another tenant's or user's order is a 404.
+const view = access.customer("orders.t1.view");
+const place = access.customer("orders.t1.place");
+const pay = access.customer("payments.pay");
 
-// Create reusable middleware for orders
-const requireOrderOwnership = createOwnershipMiddleware(
-  async (req) => orderDb.getOrder(req.pool, req.params.id)
+const loadOrder = (param) => access.load((req) => orderDb.getOrder(req.pool, req.params[param], access.byUser(req)));
+const loadOrderByNumber = access.load((req) =>
+  orderDb.getOrderByNumber(req.pool, req.params.orderNumber, access.byUser(req)),
 );
-
-const requireOrderNumberOwnership = createOwnershipMiddleware(
-  async (req) => orderDb.getOrderByNumber(req.pool, req.params.orderNumber)
-);
-
-const requirePaymentOrderOwnership = createOwnershipMiddleware(
-  async (req) => orderDb.getOrder(req.pool, req.params.orderId)
-);
-
-const requireBodyUserIdMatch = requireUserIdMatch((req) => req.body.userId);
-const requireParamUserIdMatch = requireUserIdMatch((req) => req.params.userId);
 
 /**
  * The only change a customer may make to their own order is cancelling it
@@ -47,22 +38,18 @@ const allowCustomerCancelOnly = (req, res, next) => {
 // Deleting orders and changing payment records are admin actions.
 const adminOnly = (req, res) => res.status(403).json({ error: "This action is not available to customers" });
 
-// Orders endpoints
-router.get("/user/:userId", requireParamUserIdMatch, orderController.getOrders);
-router.post("/", requireBodyUserIdMatch, orderController.createOrder);
-router.get(
-  "/number/:orderNumber",
-  requireOrderNumberOwnership,
-  orderController.getOrderByNumber
-);
-router.put("/:id", requireOrderOwnership, allowCustomerCancelOnly, orderController.updateOrder);
+// Orders endpoints. A customer places orders for themselves only.
+router.get("/user/:userId", view, access.requireSelf((req) => req.params.userId), orderController.getOrders);
+router.post("/", place, access.requireSelf((req) => req.body?.userId), orderController.createOrder);
+router.get("/number/:orderNumber", view, loadOrderByNumber, orderController.getOrderByNumber);
+router.put("/:id", place, loadOrder("id"), allowCustomerCancelOnly, orderController.updateOrder);
 router.delete("/:id", adminOnly);
-router.get("/:id", requireOrderOwnership, orderController.getOrder);
+router.get("/:id", view, loadOrder("id"), orderController.getOrder);
 
 // Payments sub-resource endpoints
-router.post("/:orderId/payments", requirePaymentOrderOwnership, orderController.createPayment);
-router.get("/:orderId/payments", requirePaymentOrderOwnership, orderController.getPayments);
-router.get("/:orderId/payments/:paymentId", requirePaymentOrderOwnership, orderController.getPayment);
+router.post("/:orderId/payments", pay, loadOrder("orderId"), orderController.createPayment);
+router.get("/:orderId/payments", view, loadOrder("orderId"), orderController.getPayments);
+router.get("/:orderId/payments/:paymentId", view, loadOrder("orderId"), orderController.getPayment);
 router.put("/:orderId/payments/:paymentId", adminOnly);
 
 module.exports = router;

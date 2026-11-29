@@ -1,4 +1,5 @@
-const deleteCart = async (pool, userId) => {
+// A1.10: the user's cart in `tenantId`.
+const deleteCart = async (pool, userId, tenantId) => {
   const client = await pool.connect();
   const schema = process.env.ENVIRONMENT;
 
@@ -7,8 +8,8 @@ const deleteCart = async (pool, userId) => {
 
     // Get cart
     const cartResult = await client.query(
-      `SELECT id FROM ${schema}.carts WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 1`,
-      [userId]
+      `SELECT id FROM ${schema}.carts WHERE user_id = $1 AND tenant_id = $2 ORDER BY updated_at DESC LIMIT 1`,
+      [userId, tenantId]
     );
 
     if (cartResult.rows.length === 0) {

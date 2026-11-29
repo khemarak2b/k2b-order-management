@@ -1,4 +1,5 @@
 const orderDb = require("../db/orders");
+const access = require("../access");
 const { formatResponse } = require("/opt/nodejs/utils/responseFormatter");
 const { toSnakeCase } = require("/opt/nodejs/utils/caseConverter");
 const { generateFormattedOrderId } = require("../utils/idGenerator");
@@ -20,7 +21,7 @@ exports.getOrder = async (req, res) => {
       return res.status(400).json({ error: "Order ID is required" });
     }
 
-    const order = req.resource || (await orderDb.getOrder(req.pool, id));
+    const order = req.resource;
 
     if (!order) {
       return res.status(404).json({ error: "Order not found" });
@@ -41,7 +42,7 @@ exports.getOrderByNumber = async (req, res) => {
       return res.status(400).json({ error: "Order number is required" });
     }
 
-    const order = await orderDb.getOrderByNumber(req.pool, orderNumber);
+    const order = req.resource;
 
     if (!order) {
       return res.status(404).json({ error: "Order not found" });
@@ -62,43 +63,9 @@ exports.getOrders = async (req, res) => {
       return res.status(400).json({ error: "User ID is required" });
     }
 
-    const orders = await orderDb.getOrders(req.pool, userId);
+    const orders = await orderDb.getOrders(req.pool, userId, access.byUser(req));
 
     res.json(formatResponse(orders || []));
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ error: "Internal server error" });
-  }
-};
-
-exports.deleteOrder = async (req, res) => {
-  try {
-    const { id } = req.params;
-
-    if (!id) {
-      return res.status(400).json({ error: "Order ID is required" });
-    }
-
-    const order = await orderDb.getOrder(req.pool, id);
-    if (!order) {
-      return res.status(404).json({ error: "Order not found" });
-    }
-
-    const deleted = await orderDb.deleteOrder(req.pool, id);
-    if (!deleted) {
-      return res.status(404).json({ error: "Order not found" });
-    }
-
-    await auditCustomerOrderEvent(req, {
-      eventType: "CUSTOMER_ORDER_DELETED",
-      action: "DELETE",
-      severity: "HIGH",
-      order,
-      changes: buildOrderChanges(order, null),
-      metadata: { itemCount: order.items?.length || order.order_items?.length || 0 },
-    });
-
-    res.status(204).send();
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: "Internal server error" });
@@ -125,10 +92,10 @@ exports.createOrder = async (req, res) => {
       return res.status(400).json({ error: "An order needs at least one item" });
     }
 
-    await validateStockAvailability(req.pool, finalOrderItems);
+    await validateStockAvailability(req.pool, finalOrderItems, req.tenantId);
 
     const order = {
-      user_id: userId,
+      user_id: String(req.actor.userId),
       order_number: generateFormattedOrderId(),
       status: "pending",
       currency_code: "AUD",
@@ -138,7 +105,7 @@ exports.createOrder = async (req, res) => {
       order_items: finalOrderItems.map((item) => toSnakeCase(item)),
     };
 
-    const result = await orderDb.createOrder(req.pool, order);
+    const result = await orderDb.createOrder(req.pool, order, req.tenantId);
 
     // Send order confirmation email
     try {
@@ -150,7 +117,7 @@ exports.createOrder = async (req, res) => {
 
     // Clear user's cart after order creation (ignore errors if cart doesn't exist)
     try {
-      await orderDb.deleteCart(req.pool, userId);
+      await orderDb.deleteCart(req.pool, String(req.actor.userId));
     } catch (err) {
       console.warn("[createOrder] Failed to clear cart:", err.message);
     }
@@ -190,7 +157,7 @@ exports.updateOrder = async (req, res) => {
       return res.status(400).json({ error: `Invalid status. Must be one of: ${validStatuses.join(", ")}` });
     }
 
-    const currentOrder = req.resource || (await orderDb.getOrder(req.pool, id));
+    const currentOrder = req.resource;
     if (!currentOrder) {
       return res.status(404).json({ error: "Order not found" });
     }
@@ -214,7 +181,7 @@ exports.updateOrder = async (req, res) => {
     }
 
     const dbData = toSnakeCase({ ...req.body, id });
-    const order = await orderDb.updateOrder(req.pool, dbData);
+    const order = await orderDb.updateOrder(req.pool, dbData, req.tenantId);
     if (!order) {
       return res.status(404).json({ error: "Order not found" });
     }
@@ -253,7 +220,7 @@ exports.createPayment = async (req, res) => {
     }
 
     // Verify order exists
-    const order = req.resource || (await orderDb.getOrder(req.pool, orderId));
+    const order = req.resource;
     if (!order) {
       return res.status(404).json({ error: "Order not found" });
     }
@@ -268,7 +235,8 @@ exports.createPayment = async (req, res) => {
     }
 
     const payment = await orderDb.createPayment(req.pool, {
-      order_id: orderId,
+      tenant_id: req.tenantId,
+      order_id: order.id,
       payment_method: validated.paymentMethod,
       amount: validated.amount,
       status: "pending",
@@ -329,73 +297,6 @@ exports.getPayment = async (req, res) => {
   }
 };
 
-exports.updatePayment = async (req, res) => {
-  try {
-    const { orderId, paymentId } = req.params;
-    const { status } = req.body;
-
-    if (!orderId || !paymentId) {
-      return res.status(400).json({ error: "Order ID and Payment ID are required" });
-    }
-
-    // Validate payment status
-    const validStatuses = ["pending", "completed", "failed", "refunded"];
-    if (status && !validStatuses.includes(status)) {
-      return res.status(400).json({
-        error: `Invalid status. Must be one of: ${validStatuses.join(", ")}`,
-      });
-    }
-
-    // Verify payment exists and belongs to order
-    const payment = await orderDb.getPayment(req.pool, paymentId, orderId);
-    if (!payment) {
-      return res.status(404).json({ error: "Payment not found" });
-    }
-
-    const dbData = { id: paymentId, ...toSnakeCase(req.body) };
-    const updatedPayment = await orderDb.updatePayment(req.pool, dbData);
-    if (!updatedPayment) {
-      return res.status(404).json({ error: "Payment not found" });
-    }
-
-    // If payment is completed, update order status to processing and send SQS notification
-    if (status === "completed" && payment.status !== "completed") {
-      await orderDb.updateOrder(req.pool, { id: orderId, status: "processing" });
-
-      // Send notification to notification service
-      try {
-        const order = await orderDb.getOrder(req.pool, orderId);
-        await sendOrderNotification(order, updatedPayment);
-      } catch (err) {
-        console.warn("[updatePayment] Failed to send notification:", err.message);
-        // Don't fail the request if notification fails
-      }
-    }
-
-    await auditCustomerOrderEvent(req, {
-      eventType: "CUSTOMER_ORDER_PAYMENT_UPDATED",
-      action: "UPDATE_PAYMENT",
-      category: "PAYMENT",
-      severity: "HIGH",
-      resourceType: "PAYMENT",
-      order: req.resource,
-      payment: updatedPayment,
-      changes: buildPaymentChanges(payment, updatedPayment),
-      metadata: {
-        orderStatusChangedTo:
-          status === "completed" && payment.status !== "completed"
-            ? "processing"
-            : "",
-      },
-    });
-
-    res.json(formatResponse(updatedPayment));
-  } catch (error) {
-    console.error("[updatePayment] Error:", error.message, error.stack);
-    res.status(500).json({ error: "Internal server error" });
-  }
-};
-
 /**
  * Send order created notification using notification service
  */
@@ -444,33 +345,4 @@ async function sendOrderCreatedNotification(orderResults, pool) {
   } finally {
     client.release();
   }
-}
-
-/**
- * Send order placement notification using notification service
- */
-async function sendOrderNotification(order, payment) {
-  await sendNotification({
-    to: order.email,
-    subject: `Payment Received #${order.order_number}`,
-    template: "payment-received",
-    data: {
-      orderId: order.id,
-      orderNumber: order.order_number,
-      userId: order.user_id,
-      totalAmount: order.total_amount,
-      paymentMethod: payment.payment_method,
-      paymentStatus: payment.status,
-      subtotal: order.subtotal,
-      taxAmount: order.tax_amount,
-      shippingCost: order.shipping_cost,
-      discountAmount: order.discount_amount,
-      currencyCode: order.currency_code,
-      shippingAddress: order.shipping_address,
-      billingAddress: order.billing_address,
-      notes: order.notes,
-      createdAt: order.created_at,
-      updatedAt: order.updated_at,
-    },
-  });
 }

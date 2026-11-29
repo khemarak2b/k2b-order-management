@@ -1,50 +1,35 @@
 /**
- * Admin API Routes
- * All endpoints require admin authentication
- * Admins can view/modify any user's orders
+ * Admin API Routes (Admin App only).
+ *
+ * A1.10: each route needs one permission from the proposed A1.5 matrix, and every query is limited to the
+ * admin's tenant, so another tenant's order is a 404. HO admins and staff hold these; platform admins
+ * don't (Q2), and inactive admins are refused.
  */
 
 const express = require("express");
 const router = express.Router();
 const orderController = require("../controllers/orderController");
-const { adminAuthMiddleware } = require("/opt/nodejs/middleware/adminAuthMiddleware");
-const {
-  createRoleAwareOwnershipMiddleware,
-  requireAdmin,
-  requireUserIdMatchOrAdmin,
-} = require("/opt/nodejs/middleware/roleAuthorizationMiddleware");
-const orderDb = require("../db/orders");
+const access = require("../access");
 
-// Apply auth middleware to all routes
-router.use(adminAuthMiddleware);
-router.use(requireAdmin);
+const view = access.admin("orders.t1.view");
+const createOnBehalf = access.admin("orders.t1.create_on_behalf");
+const processOrder = access.admin("orders.t1.process");
 
-// Create reusable middleware for admin orders
-const requireOrderOwnershipOrAdmin = createRoleAwareOwnershipMiddleware(async (req) =>
-  orderDb.getOrder(req.pool, req.params.id),
-);
+// Orders endpoints
+router.get("/", view, orderController.getAllOrders);
+router.get("/order-number/:orderNumber", view, orderController.getOrderByOrderNumber);
+router.get("/user/:userId", view, orderController.getOrders);
+router.post("/", createOnBehalf, orderController.createOrder);
+router.patch("/:orderId/items/:itemId", processOrder, orderController.updateOrderItemQuantity);
+router.put("/:id", processOrder, orderController.updateOrder);
+router.put("/:id/fulfill", processOrder, orderController.fulfillOrder);
+router.delete("/:id", processOrder, orderController.deleteOrder);
+router.get("/:id", view, orderController.getOrder);
 
-const requirePaymentOrderOwnershipOrAdmin = createRoleAwareOwnershipMiddleware(async (req) =>
-  orderDb.getOrder(req.pool, req.params.orderId),
-);
-
-const requireUserIdMatchOrAdminMiddleware = requireUserIdMatchOrAdmin((req) => req.params.userId);
-
-// Orders endpoints - admin can access any user's orders
-router.get("/", orderController.getAllOrders);
-router.get("/order-number/:orderNumber", orderController.getOrderByOrderNumber);
-router.get("/user/:userId", requireUserIdMatchOrAdminMiddleware, orderController.getOrders);
-router.post("/", orderController.createOrder);
-router.patch("/:orderId/items/:itemId", requirePaymentOrderOwnershipOrAdmin, orderController.updateOrderItemQuantity);
-router.put("/:id", requireOrderOwnershipOrAdmin, orderController.updateOrder);
-router.put("/:id/fulfill", requireOrderOwnershipOrAdmin, orderController.fulfillOrder);
-router.delete("/:id", requireOrderOwnershipOrAdmin, orderController.deleteOrder);
-router.get("/:id", requireOrderOwnershipOrAdmin, orderController.getOrder);
-
-// Payments sub-resource endpoints - admin can access any payment
-router.post("/:orderId/payments", requirePaymentOrderOwnershipOrAdmin, orderController.createPayment);
-router.get("/:orderId/payments", requirePaymentOrderOwnershipOrAdmin, orderController.getPayments);
-router.get("/:orderId/payments/:paymentId", requirePaymentOrderOwnershipOrAdmin, orderController.getPayment);
-router.put("/:orderId/payments/:paymentId", requirePaymentOrderOwnershipOrAdmin, orderController.updatePayment);
+// Payments sub-resource endpoints
+router.post("/:orderId/payments", processOrder, orderController.createPayment);
+router.get("/:orderId/payments", view, orderController.getPayments);
+router.get("/:orderId/payments/:paymentId", view, orderController.getPayment);
+router.put("/:orderId/payments/:paymentId", processOrder, orderController.updatePayment);
 
 module.exports = router;

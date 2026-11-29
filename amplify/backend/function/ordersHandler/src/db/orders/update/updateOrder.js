@@ -4,7 +4,8 @@ const { pickColumns } = require("/opt/nodejs/utils/sqlColumns");
 // the request body reaches this query, so no other column can be set here.
 const CUSTOMER_ORDER_COLUMNS = ["status"];
 
-const updateOrder = async (pool, data) => {
+// A1.10: only an order of `tenantId`, which the route has already loaded within the caller's scope.
+const updateOrder = async (pool, data, tenantId) => {
   const client = await pool.connect();
   const schema = process.env.ENVIRONMENT;
 
@@ -23,11 +24,11 @@ const updateOrder = async (pool, data) => {
     const query = `
             UPDATE ${schema}.orders
             SET ${setClause}, updated_at = NOW()
-            WHERE id = $${columns.length + 1}
+            WHERE id = $${columns.length + 1} AND tenant_id = $${columns.length + 2}
             RETURNING *
         `;
 
-    const result = await client.query(query, [...values, id]);
+    const result = await client.query(query, [...values, id, tenantId]);
     return result.rows[0] || null;
   } finally {
     client.release();

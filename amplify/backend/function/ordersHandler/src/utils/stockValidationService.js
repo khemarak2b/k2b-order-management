@@ -28,14 +28,14 @@ async function getInventoryAdjustToken() {
  * @param {number[]} variantIds
  * @returns {Promise<Array<{variantId: number, tracked: boolean, availableQuantity: number|null}>>}
  */
-async function getLiveStockForVariants(variantIds) {
+async function getLiveStockForVariants(variantIds, tenantId) {
   const apiUrl = getProductManagementApiUrl();
   const token = await getInventoryAdjustToken();
 
   const response = await fetch(`${apiUrl}/inventory-adjustments/live-stock`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Inventory-Adjust-Token": token },
-    body: JSON.stringify({ variantIds }),
+    body: JSON.stringify({ variantIds, tenantId }),
   });
 
   if (!response.ok) {
@@ -53,15 +53,16 @@ async function getLiveStockForVariants(variantIds) {
  *
  * @param {import('pg').Pool} pool
  * @param {Array<{variantId: number|string, quantity: number}>} items
+ * @param {string} tenantId  the order's tenant (A1.10)
  */
-async function validateStockAvailability(pool, items) {
+async function validateStockAvailability(pool, items, tenantId) {
   const variantIds = [...new Set((items || []).map((item) => Number(item.variantId)).filter(Boolean))];
   if (variantIds.length === 0) {
     return;
   }
 
-  const liveStock = await getLiveStockForVariants(variantIds);
-  const reserved = await getReservedQuantityByVariant(pool, variantIds);
+  const liveStock = await getLiveStockForVariants(variantIds, tenantId);
+  const reserved = await getReservedQuantityByVariant(pool, variantIds, tenantId);
 
   const insufficient = [];
   for (const item of items) {

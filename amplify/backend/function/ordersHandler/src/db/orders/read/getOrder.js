@@ -1,9 +1,13 @@
-const getOrder = async (pool, id) => {
+/**
+ * One order with its items and payments, if it is within `scope` ((alias, params) => SQL, A1.10).
+ */
+const getOrder = async (pool, id, scope) => {
   const client = await pool.connect();
   const schema = process.env.ENVIRONMENT;
 
   try {
-    // Get order
+    const params = [id];
+    const inScope = scope("o", params);
     const orderResult = await client.query(
       `
         SELECT
@@ -16,9 +20,9 @@ const getOrder = async (pool, id) => {
           au.email AS created_by_admin_email
         FROM ${schema}.orders o
         LEFT JOIN ${schema}.admin_users au ON au.id = o.created_by_admin_id
-        WHERE o.id = $1
+        WHERE o.id = $1 AND ${inScope}
       `,
-      [id],
+      params,
     );
 
     if (orderResult.rows.length === 0) {

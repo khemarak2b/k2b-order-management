@@ -25,7 +25,7 @@ exports.getOrder = async (req, res) => {
       return res.status(400).json({ error: "Order ID is required" });
     }
 
-    const order = await orderDb.getOrder(req.pool, id);
+    const order = await orderDb.getOrder(req.pool, id, req.tenantId);
 
     if (!order) {
       return res.status(404).json({ error: "Order not found" });
@@ -46,7 +46,7 @@ exports.getOrderByOrderNumber = async (req, res) => {
       return res.status(400).json({ error: "Order number is required" });
     }
 
-    const order = await orderDb.getOrderByOrderNumber(req.pool, orderNumber);
+    const order = await orderDb.getOrderByOrderNumber(req.pool, orderNumber, req.tenantId);
 
     if (!order) {
       return res.status(404).json({ error: "Order not found" });
@@ -67,7 +67,7 @@ exports.getOrders = async (req, res) => {
       return res.status(400).json({ error: "User ID is required" });
     }
 
-    const orders = await orderDb.getOrders(req.pool, userId);
+    const orders = await orderDb.getOrders(req.pool, userId, req.tenantId);
 
     res.json(formatResponse(orders || []));
   } catch (error) {
@@ -149,7 +149,7 @@ exports.getAllOrders = async (req, res) => {
       orderNumber,
     };
 
-    const result = await orderDb.getAllOrders(req.pool, filters, parsedLimit, parsedOffset);
+    const result = await orderDb.getAllOrders(req.pool, filters, parsedLimit, parsedOffset, req.tenantId);
 
     const page = Math.floor(result.offset / result.limit);
     const hasMore = result.offset + result.limit < result.total;
@@ -202,7 +202,7 @@ exports.createOrder = async (req, res) => {
       });
     }
 
-    await validateStockAvailability(req.pool, items);
+    await validateStockAvailability(req.pool, items, req.tenantId);
 
     if (pricingProfileId) {
       const profileAccessResult = await req.pool.query(
@@ -234,11 +234,12 @@ exports.createOrder = async (req, res) => {
       order_items: Array.isArray(items) ? items.map((item) => toSnakeCase(item)) : [],
     };
 
-    const result = await orderDb.createOrder(req.pool, orderSeed);
+    const result = await orderDb.createOrder(req.pool, orderSeed, req.tenantId);
 
     let createdPayment = null;
     if (paymentMethod) {
       createdPayment = await orderDb.createPayment(req.pool, {
+        tenant_id: req.tenantId,
         order_id: result.order.id,
         payment_method: paymentMethod,
         amount: result.order.total_amount,
@@ -247,7 +248,7 @@ exports.createOrder = async (req, res) => {
       });
     }
 
-    const fullOrder = await orderDb.getOrder(req.pool, result.order.id);
+    const fullOrder = await orderDb.getOrder(req.pool, result.order.id, req.tenantId);
 
     await auditAdminOrderEvent(req, {
       eventType: "ADMIN_ORDER_CREATED",
@@ -296,12 +297,12 @@ exports.deleteOrder = async (req, res) => {
       return res.status(400).json({ error: "Order ID is required" });
     }
 
-    const order = await orderDb.getOrder(req.pool, id);
+    const order = await orderDb.getOrder(req.pool, id, req.tenantId);
     if (!order) {
       return res.status(404).json({ error: "Order not found" });
     }
 
-    await orderDb.deleteOrder(req.pool, id);
+    await orderDb.deleteOrder(req.pool, id, req.tenantId);
     await auditAdminOrderEvent(req, {
       eventType: "ADMIN_ORDER_DELETED",
       action: "DELETE",
@@ -328,7 +329,7 @@ exports.updateOrder = async (req, res) => {
     }
 
     // Get current order for transition validation and audit comparison.
-    const currentOrder = await orderDb.getOrder(req.pool, id);
+    const currentOrder = await orderDb.getOrder(req.pool, id, req.tenantId);
     if (!currentOrder) {
       return res.status(404).json({ error: "Order not found" });
     }
@@ -377,7 +378,7 @@ exports.updateOrder = async (req, res) => {
 
     const dbData = toSnakeCase({ ...req.body, id });
     console.log("[updateOrder] Updating Order with data:", JSON.stringify(dbData));
-    const order = await orderDb.updateOrder(req.pool, dbData);
+    const order = await orderDb.updateOrder(req.pool, dbData, req.tenantId);
     console.log("[updateOrder] Order updated successfully:", JSON.stringify(order));
 
     const statusChanged = Boolean(status && status !== currentOrder.status);
@@ -429,13 +430,14 @@ exports.fulfillOrder = async (req, res) => {
       }
     }
 
-    const currentOrder = await orderDb.getOrder(req.pool, id);
+    const currentOrder = await orderDb.getOrder(req.pool, id, req.tenantId);
     if (!currentOrder) {
       return res.status(404).json({ error: "Order not found" });
     }
 
     const order = await orderDb.fulfillOrder(req.pool, {
       orderId: id,
+      tenantId: req.tenantId,
       trackingNumber,
       trackingUrl,
       items,
@@ -477,6 +479,7 @@ exports.fulfillOrder = async (req, res) => {
       await adjustShopifyInventoryForOrder({
         orderId: order.id,
         orderNumber: order.order_number,
+        tenantId: order.tenant_id,
         items: inventoryItems,
       });
     } catch (error) {
@@ -518,7 +521,7 @@ exports.updateOrderItemQuantity = async (req, res) => {
       return res.status(400).json({ error: "A valid reason code is required" });
     }
 
-    const previousOrder = await orderDb.getOrder(req.pool, orderId);
+    const previousOrder = await orderDb.getOrder(req.pool, orderId, req.tenantId);
     if (!previousOrder) {
       return res.status(404).json({ error: "Order not found" });
     }
@@ -526,6 +529,7 @@ exports.updateOrderItemQuantity = async (req, res) => {
 
     const order = await orderDb.updateOrderItemQuantity(req.pool, {
       orderId,
+      tenantId: req.tenantId,
       itemId,
       quantity,
       reasonCode: reason.code,
@@ -588,13 +592,14 @@ exports.createPayment = async (req, res) => {
     }
 
     // Verify order exists
-    const order = await orderDb.getOrder(req.pool, orderId);
+    const order = await orderDb.getOrder(req.pool, orderId, req.tenantId);
     if (!order) {
       return res.status(404).json({ error: "Order not found" });
     }
 
     const payment = await orderDb.createPayment(req.pool, {
-      order_id: orderId,
+      tenant_id: req.tenantId,
+      order_id: order.id,
       payment_method: paymentMethod,
       amount: parsedAmount,
       status: "pending",
@@ -626,7 +631,7 @@ exports.getPayments = async (req, res) => {
       return res.status(400).json({ error: "Order ID is required" });
     }
 
-    const payments = await orderDb.getPayments(req.pool, orderId);
+    const payments = await orderDb.getPayments(req.pool, orderId, req.tenantId);
     res.json(formatResponse(payments || []));
   } catch (error) {
     console.error("[getPayments] Error:", error.message);
@@ -642,7 +647,7 @@ exports.getPayment = async (req, res) => {
       return res.status(400).json({ error: "Order ID and Payment ID are required" });
     }
 
-    const payment = await orderDb.getPayment(req.pool, paymentId, orderId);
+    const payment = await orderDb.getPayment(req.pool, paymentId, orderId, req.tenantId);
 
     if (!payment) {
       return res.status(404).json({ error: "Payment not found" });
@@ -674,17 +679,17 @@ exports.updatePayment = async (req, res) => {
     }
 
     // Verify payment exists and belongs to order
-    const payment = await orderDb.getPayment(req.pool, paymentId, orderId);
+    const payment = await orderDb.getPayment(req.pool, paymentId, orderId, req.tenantId);
     if (!payment) {
       return res.status(404).json({ error: "Payment not found" });
     }
 
     const dbData = { id: paymentId, ...toSnakeCase(req.body) };
     console.log("[updatePayment] Updating payment with data:", JSON.stringify(dbData));
-    const updatedPayment = await orderDb.updatePayment(req.pool, dbData);
+    const updatedPayment = await orderDb.updatePayment(req.pool, dbData, req.tenantId);
     console.log("[updatePayment] Payment updated successfully:", JSON.stringify(updatedPayment));
 
-    const order = await orderDb.getOrder(req.pool, orderId);
+    const order = await orderDb.getOrder(req.pool, orderId, req.tenantId);
     await auditAdminOrderEvent(req, {
       eventType: "ADMIN_ORDER_PAYMENT_UPDATED",
       action: "UPDATE",

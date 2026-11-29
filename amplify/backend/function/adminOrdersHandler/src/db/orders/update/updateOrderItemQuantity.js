@@ -172,12 +172,12 @@ const syncInvoiceForOrder = async (client, schema, order, orderItems) => {
     await client.query(
       `
         INSERT INTO ${schema}.invoice_line_items (
-          invoice_id, order_item_id, product_id, product_name, product_sku,
+          tenant_id, invoice_id, order_item_id, product_id, product_name, product_sku,
           variant_id, variant_name, quantity, unit_price, line_total,
           gst_amount, gst_included, discount_percent, discount_amount,
           description, notes, metadata
         ) VALUES (
-          $1, $2, $3, $4, $5,
+          $18, $1, $2, $3, $4, $5,
           $6, $7, $8, $9, $10,
           $11, $12, $13, $14,
           $15, $16, $17
@@ -201,6 +201,7 @@ const syncInvoiceForOrder = async (client, schema, order, orderItems) => {
         item.description,
         item.notes,
         item.metadata,
+        invoice.tenant_id,
       ],
     );
   }
@@ -265,14 +266,20 @@ const insertAdminChangeLog = async (
   );
 };
 
-const updateOrderItemQuantity = async (pool, { orderId, itemId, quantity, reasonCode, reasonLabel, adminNote, updatedBy }) => {
+const updateOrderItemQuantity = async (
+  pool,
+  { orderId, tenantId, itemId, quantity, reasonCode, reasonLabel, adminNote, updatedBy },
+) => {
   const client = await pool.connect();
   const schema = process.env.ENVIRONMENT;
 
   try {
     await client.query("BEGIN");
 
-    const orderResult = await client.query(`SELECT * FROM ${schema}.orders WHERE id = $1 FOR UPDATE`, [orderId]);
+    const orderResult = await client.query(`SELECT * FROM ${schema}.orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE`, [
+      orderId,
+      tenantId,
+    ]);
     if (orderResult.rows.length === 0) {
       throw createHttpError(404, "Order not found");
     }
@@ -347,7 +354,7 @@ const updateOrderItemQuantity = async (pool, { orderId, itemId, quantity, reason
 
     await client.query("COMMIT");
 
-    return await getOrder(pool, orderId);
+    return await getOrder(pool, orderId, tenantId);
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;

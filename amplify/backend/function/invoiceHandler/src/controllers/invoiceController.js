@@ -34,7 +34,7 @@ exports.getAllInvoices = async (req, res) => {
       user_id,
       limit: parseInt(limit),
       offset: parseInt(offset),
-    });
+    }, req.tenantId);
 
     res.json(formatResponse(invoices || []));
   } catch (error) {
@@ -60,7 +60,7 @@ exports.getUserInvoices = async (req, res) => {
       payment_status,
       limit: parseInt(limit),
       offset: parseInt(offset),
-    });
+    }, req.tenantId);
 
     const visibleInvoices = (invoices || []).filter((invoice) => isInvoiceVisibleToCustomer(invoice));
 
@@ -82,7 +82,7 @@ exports.getInvoice = async (req, res) => {
       return res.status(400).json({ error: "Invoice ID is required" });
     }
 
-    const invoice = await invoiceDb.getInvoice(req.pool, id);
+    const invoice = await invoiceDb.getInvoice(req.pool, id, req.tenantId);
 
     if (!invoice || shouldHideInvoiceFromRequester(req, invoice)) {
       return res.status(404).json({ error: "Invoice not found" });
@@ -106,7 +106,7 @@ exports.getInvoiceByOrder = async (req, res) => {
       return res.status(400).json({ error: "Order ID is required" });
     }
 
-    const invoice = await invoiceDb.getInvoiceByOrder(req.pool, orderId);
+    const invoice = await invoiceDb.getInvoiceByOrder(req.pool, orderId, req.tenantId);
 
     if (!invoice || shouldHideInvoiceFromRequester(req, invoice)) {
       return res.status(404).json({ error: "Invoice not found for this order" });
@@ -157,7 +157,7 @@ exports.generateInvoiceFromOrder = async (req, res) => {
     };
 
     // Fetch order and its items
-    const order = await fetchOrderWithItems(req.pool, orderId);
+    const order = await fetchOrderWithItems(req.pool, orderId, req.tenantId);
 
     if (!order) {
       await auditInvoiceEvent(req, {
@@ -173,7 +173,7 @@ exports.generateInvoiceFromOrder = async (req, res) => {
     }
 
     // Check if invoice already exists for this order
-    const existingInvoice = await invoiceDb.getInvoiceByOrder(req.pool, orderId);
+    const existingInvoice = await invoiceDb.getInvoiceByOrder(req.pool, orderId, req.tenantId);
     existingInvoiceForAudit = existingInvoice;
 
     // Extract GST from prices (GST inclusive model)
@@ -316,14 +316,14 @@ exports.generateInvoiceFromOrder = async (req, res) => {
         amount_due: recalculatedAmountDue,
         notes: invoiceData.notes,
         updated_at: new Date().toISOString(),
-      });
+      }, req.tenantId);
       // Update line items
-      const updatedLineItems = await invoiceDb.updateInvoiceLineItems(req.pool, existingInvoice.id, allLineItems);
+      const updatedLineItems = await invoiceDb.updateInvoiceLineItems(req.pool, existingInvoice.id, allLineItems, req.tenantId);
       result = { invoice: createdInvoice, line_items: updatedLineItems };
     } else {
       console.log("[generateInvoiceFromOrder] Creating new invoice for order:", orderId);
       // Create new invoice
-      result = await invoiceDb.createInvoice(req.pool, invoiceData);
+      result = await invoiceDb.createInvoice(req.pool, invoiceData, req.tenantId);
       createdInvoice = result.invoice;
     }
     invoiceForAudit = createdInvoice;
@@ -367,7 +367,7 @@ exports.generateInvoiceFromOrder = async (req, res) => {
         pdf_url: s3Upload.url,
         pdf_generated_at: new Date().toISOString(),
         updated_by: req.user?.sub,
-      });
+      }, req.tenantId);
 
       console.log("[generateInvoiceFromOrder] PDF generated and uploaded successfully");
 
@@ -437,13 +437,16 @@ exports.generateInvoiceFromOrder = async (req, res) => {
 /**
  * Helper: Fetch order with items
  */
-const fetchOrderWithItems = async (pool, orderId) => {
+const fetchOrderWithItems = async (pool, orderId, tenantId) => {
   const client = await pool.connect();
   const schema = process.env.ENVIRONMENT;
 
   try {
     // Get order
-    const orderResult = await client.query(`SELECT * FROM ${schema}.orders WHERE id = $1`, [orderId]);
+    const orderResult = await client.query(`SELECT * FROM ${schema}.orders WHERE id = $1 AND tenant_id = $2`, [
+      orderId,
+      tenantId,
+    ]);
 
     if (orderResult.rows.length === 0) {
       return null;
@@ -522,8 +525,8 @@ const normalizeAdditionalChargeLineItem = (item, index) => {
   };
 };
 
-const regenerateInvoicePdf = async (pool, invoiceId, updatedBy) => {
-  const invoice = await invoiceDb.getInvoice(pool, invoiceId);
+const regenerateInvoicePdf = async (pool, invoiceId, updatedBy, tenantId) => {
+  const invoice = await invoiceDb.getInvoice(pool, invoiceId, tenantId);
   if (!invoice || !invoice.invoice_number) {
     return;
   }
@@ -537,7 +540,7 @@ const regenerateInvoicePdf = async (pool, invoiceId, updatedBy) => {
     website: process.env.COMPANY_WEBSITE,
   };
 
-  const order = invoice.order_id ? await fetchOrderWithItems(pool, invoice.order_id) : null;
+  const order = invoice.order_id ? await fetchOrderWithItems(pool, invoice.order_id, tenantId) : null;
 
   let companyLogo = null;
   try {
@@ -571,7 +574,7 @@ const regenerateInvoicePdf = async (pool, invoiceId, updatedBy) => {
     pdf_url: s3Upload.url,
     pdf_generated_at: new Date().toISOString(),
     updated_by: updatedBy || null,
-  });
+  }, tenantId);
 };
 
 /**
@@ -589,7 +592,7 @@ exports.updateInvoice = async (req, res) => {
       return res.status(400).json({ error: "Invoice ID is required" });
     }
 
-    const existingInvoice = await invoiceDb.getInvoice(req.pool, id);
+    const existingInvoice = await invoiceDb.getInvoice(req.pool, id, req.tenantId);
     existingInvoiceForAudit = existingInvoice;
     if (!existingInvoice) {
       return res.status(404).json({ error: "Invoice not found" });
@@ -625,7 +628,7 @@ exports.updateInvoice = async (req, res) => {
         totalDelta += normalized.lineTotal;
       });
 
-      await invoiceDb.updateInvoiceLineItems(req.pool, id, [...currentLineItems, ...lineItemsToAppend]);
+      await invoiceDb.updateInvoiceLineItems(req.pool, id, [...currentLineItems, ...lineItemsToAppend], req.tenantId);
 
       recalculatedFields = {
         subtotal: roundMoney((parseFloat(existingInvoice.subtotal) || 0) + subtotalDelta),
@@ -636,17 +639,17 @@ exports.updateInvoice = async (req, res) => {
     }
 
     const dbData = toSnakeCase({ ...invoicePayload, ...recalculatedFields, id });
-    await invoiceDb.updateInvoice(req.pool, dbData);
+    await invoiceDb.updateInvoice(req.pool, dbData, req.tenantId);
 
     if (requestedAdditions.length > 0) {
       try {
-        await regenerateInvoicePdf(req.pool, id, req.user?.sub);
+        await regenerateInvoicePdf(req.pool, id, req.user?.sub, req.tenantId);
       } catch (pdfError) {
         console.warn("[updateInvoice] Failed to regenerate PDF after adding charges:", pdfError.message);
       }
     }
 
-    const invoice = await invoiceDb.getInvoice(req.pool, id);
+    const invoice = await invoiceDb.getInvoice(req.pool, id, req.tenantId);
 
     await auditInvoiceEvent(req, {
       eventType: "INVOICE_UPDATED",
@@ -718,13 +721,13 @@ exports.updateInvoiceStatus = async (req, res) => {
       });
     }
 
-    const existingInvoice = await invoiceDb.getInvoice(req.pool, id);
+    const existingInvoice = await invoiceDb.getInvoice(req.pool, id, req.tenantId);
     existingInvoiceForAudit = existingInvoice;
     if (!existingInvoice) {
       return res.status(404).json({ error: "Invoice not found" });
     }
 
-    const invoice = await invoiceDb.updateInvoice(req.pool, { id, status });
+    const invoice = await invoiceDb.updateInvoice(req.pool, { id, status }, req.tenantId);
 
     await auditInvoiceEvent(req, {
       eventType: "INVOICE_STATUS_CHANGED",
@@ -763,7 +766,7 @@ exports.deleteInvoice = async (req, res) => {
       return res.status(400).json({ error: "Invoice ID is required" });
     }
 
-    const invoice = await invoiceDb.getInvoice(req.pool, id);
+    const invoice = await invoiceDb.getInvoice(req.pool, id, req.tenantId);
     invoiceForAudit = invoice;
     if (!invoice || shouldHideInvoiceFromRequester(req, invoice)) {
       await auditInvoiceEvent(req, {
@@ -778,7 +781,7 @@ exports.deleteInvoice = async (req, res) => {
       return res.status(404).json({ error: "Invoice not found" });
     }
 
-    await invoiceDb.deleteInvoice(req.pool, id);
+    await invoiceDb.deleteInvoice(req.pool, id, req.tenantId);
     await auditInvoiceEvent(req, {
       eventType: "INVOICE_DELETED",
       action: "DELETE",
@@ -815,7 +818,7 @@ exports.getInvoicePayments = async (req, res) => {
     }
 
     // Verify invoice exists
-    const invoice = await invoiceDb.getInvoice(req.pool, id);
+    const invoice = await invoiceDb.getInvoice(req.pool, id, req.tenantId);
     if (!invoice || shouldHideInvoiceFromRequester(req, invoice)) {
       return res.status(404).json({ error: "Invoice not found" });
     }
@@ -824,7 +827,7 @@ exports.getInvoicePayments = async (req, res) => {
     const payments = await invoiceDb.getInvoicePayments(req.pool, id, {
       limit: parseInt(limit),
       offset: parseInt(offset),
-    });
+    }, req.tenantId);
 
     res.json(formatResponse(payments || []));
   } catch (error) {
@@ -863,7 +866,7 @@ exports.recordPayment = async (req, res) => {
       return res.status(400).json({ error: "Amount must be a positive number" });
     }
 
-    invoiceForAudit = await invoiceDb.getInvoice(req.pool, id);
+    invoiceForAudit = await invoiceDb.getInvoice(req.pool, id, req.tenantId);
     if (!invoiceForAudit) {
       await auditInvoiceEvent(req, {
         eventType: "INVOICE_PAYMENT_RECORDED",
@@ -885,10 +888,10 @@ exports.recordPayment = async (req, res) => {
       payment_date: payment_date || new Date().toISOString().split("T")[0],
       notes: notes || null,
       recorded_by: req.user?.sub,
-    });
+    }, req.tenantId);
 
     try {
-      await regenerateInvoicePdf(req.pool, id, req.user?.sub);
+      await regenerateInvoicePdf(req.pool, id, req.user?.sub, req.tenantId);
     } catch (pdfError) {
       console.warn("[recordPayment] Failed to regenerate PDF after recording payment:", pdfError.message);
     }
@@ -975,7 +978,7 @@ exports.getInvoicePDFDownloadUrl = async (req, res) => {
       return res.status(400).json({ error: "Invoice ID is required" });
     }
 
-    const invoice = await invoiceDb.getInvoice(req.pool, id);
+    const invoice = await invoiceDb.getInvoice(req.pool, id, req.tenantId);
     invoiceForAudit = invoice;
 
     if (!invoice) {
@@ -1065,7 +1068,7 @@ exports.getInvoicePDFDownloadUrlByOrder = async (req, res) => {
       return res.status(400).json({ error: "Order ID is required" });
     }
 
-    const invoice = await invoiceDb.getInvoiceByOrder(req.pool, orderId);
+    const invoice = await invoiceDb.getInvoiceByOrder(req.pool, orderId, req.tenantId);
     invoiceForAudit = invoice;
 
     if (!invoice || shouldHideInvoiceFromRequester(req, invoice)) {

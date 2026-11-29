@@ -8,8 +8,8 @@ const {
 } = require("./read");
 // Cart writes live in cartHandler.
 const { createOrder, createPayment } = require("./create");
-const { updateOrder, updatePayment } = require("./update");
-const { deleteOrder, deleteCart, deleteCartItem } = require("./delete");
+const { updateOrder } = require("./update");
+const { deleteCart, deleteCartItem } = require("./delete");
 
 module.exports = {
   getOrder,
@@ -18,11 +18,9 @@ module.exports = {
   getCart,
   getPayment,
   getPayments,
-  deleteOrder,
   deleteCart,
   deleteCartItem,
   createOrder,
   createPayment,
   updateOrder,
-  updatePayment,
 };
