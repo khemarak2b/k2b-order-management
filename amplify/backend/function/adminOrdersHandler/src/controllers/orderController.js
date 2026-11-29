@@ -516,7 +516,7 @@ exports.updateOrderItemQuantity = async (req, res) => {
       return res.status(400).json({ error: "Quantity must be a non-negative integer" });
     }
 
-    const reason = await getAdminChangeReason(req.pool, schema, reasonCode);
+    const reason = await getAdminChangeReason(req.pool, schema, req.tenantId, reasonCode);
     if (!reason) {
       return res.status(400).json({ error: "A valid reason code is required" });
     }

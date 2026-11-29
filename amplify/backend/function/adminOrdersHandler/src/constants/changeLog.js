@@ -1,4 +1,3 @@
-const TENANT_ID = "83c12185-4e4c-421b-aed1-4089726b13ea";
 const CONFIG_KEY = "ADMIN_CHANGE_REASONS";
 
 const DEFAULT_ADMIN_CHANGE_REASONS = [
@@ -42,7 +41,8 @@ const normalizeReasons = (reasons) =>
         }))
     : [];
 
-const getAdminChangeReasons = async (executor, schema) => {
+// A1.13: the reasons configured for the admin's own tenant (no longer a hardcoded tenant id).
+const getAdminChangeReasons = async (executor, schema, tenantId) => {
   try {
     const result = await executor.query(
       `
@@ -55,7 +55,7 @@ const getAdminChangeReasons = async (executor, schema) => {
           AND (effective_to IS NULL OR effective_to >= NOW())
         LIMIT 1
       `,
-      [TENANT_ID, CONFIG_KEY],
+      [tenantId, CONFIG_KEY],
     );
 
     if (result.rows.length === 0) {
@@ -70,8 +70,8 @@ const getAdminChangeReasons = async (executor, schema) => {
   }
 };
 
-const getAdminChangeReason = async (executor, schema, reasonCode) => {
-  const reasons = await getAdminChangeReasons(executor, schema);
+const getAdminChangeReason = async (executor, schema, tenantId, reasonCode) => {
+  const reasons = await getAdminChangeReasons(executor, schema, tenantId);
   return reasons.find((reason) => reason.code === reasonCode) || null;
 };
 
