@@ -322,6 +322,7 @@ async function sendOrderCreatedNotification(orderResults, pool) {
     };
 
     await sendNotification({
+      tenantId: order.tenant_id,
       to: user.email,
       subject: `Order Received #${order.order_number}`,
       template: "order-received",

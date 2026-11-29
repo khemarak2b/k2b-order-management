@@ -34,8 +34,13 @@ async function sendNotification(payload) {
   if (!payload.template) {
     throw new Error("Template is required");
   }
+  // A1.12: the notification service refuses an email without its tenant.
+  if (!payload.tenantId) {
+    throw new Error("tenantId is required");
+  }
 
   const message = {
+    tenantId: payload.tenantId,
     to: payload.to,
     subject: payload.subject,
     template: payload.template,

@@ -92,7 +92,23 @@ const logAuditFailure = (message, result, eventPayload, errorMessage) => {
   );
 };
 
+// A1.12: the tenant every record carries. A signed-in caller's comes from req.actor (set by the access
+// middleware from the verified identity), never from the payload. Otherwise the payload's must be a
+// tenant id, "platform" (no tenant: platform admins and platform jobs) or "none" (not known, such as a
+// failed sign-in); anything else is recorded as "none" rather than guessed. Audit ingestion refuses a
+// record without one of these.
+const AUDIT_TENANT_MARKERS = new Set(["platform", "none"]);
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const resolveAuditTenant = (eventPayload, req) => {
+  const actor = req?.actor;
+  if (actor?.tenantId) return String(actor.tenantId);
+  const given = eventPayload?.tenantId == null ? "" : String(eventPayload.tenantId);
+  if (UUID_PATTERN.test(given) || AUDIT_TENANT_MARKERS.has(given)) return given;
+  if (actor?.isPlatformAdmin) return "platform";
+  return "none";
+};
 const emitAuditEvent = async (eventPayload, options = {}) => {
+  eventPayload = { ...eventPayload, tenantId: resolveAuditTenant(eventPayload, options.req) };
   const auditApiUrl = options.auditApiUrl || process.env.AUDIT_API_URL;
   const correlationId =
     eventPayload.correlationId ||
@@ -162,4 +178,4 @@ const emitAuditEvent = async (eventPayload, options = {}) => {
   }
 };
 
-module.exports = { emitAuditEvent, getCorrelationId, redactValue };
+module.exports = { emitAuditEvent, resolveAuditTenant, getCorrelationId, redactValue };

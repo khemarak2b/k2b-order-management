@@ -8,6 +8,7 @@ const {
 const baseOrder = {
   id: "order-1",
   user_id: "user-1",
+  tenant_id: "tenant-1",
   order_number: "K2B-1001",
   status: "pending",
   tracking_number: null,
@@ -73,6 +74,7 @@ test("queues a customer notification with FIFO metadata and current customer det
 
   assert.equal(result.queued, true);
   assert.equal(sent.length, 1);
+  assert.equal(sent[0].tenantId, "tenant-1");
   assert.equal(sent[0].messageGroupId, "order-order-1");
   assert.match(sent[0].messageDeduplicationId, /^order-update-[a-f0-9]{64}$/);
   assert.equal(sent[0].data.customerName, "Ada Lovelace");

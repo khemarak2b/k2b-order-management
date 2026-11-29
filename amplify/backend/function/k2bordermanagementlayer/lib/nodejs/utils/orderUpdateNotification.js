@@ -74,8 +74,8 @@ async function notifyCustomerOfOrderUpdate({
   try {
     const schema = process.env.ENVIRONMENT;
     const result = await pool.query(
-      `SELECT email, first_name, last_name FROM ${schema}.users WHERE id = $1`,
-      [updatedOrder.user_id],
+      `SELECT email, first_name, last_name FROM ${schema}.users WHERE id = $1 AND tenant_id = $2`,
+      [updatedOrder.user_id, updatedOrder.tenant_id],
     );
     const customer = result.rows[0];
 
@@ -90,6 +90,7 @@ async function notifyCustomerOfOrderUpdate({
       .join(" ") || "there";
 
     await sendNotification({
+      tenantId: updatedOrder.tenant_id, // A1.12
       to: customer.email,
       subject: decision.subject,
       template: decision.template,
