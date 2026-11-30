@@ -101,8 +101,10 @@ export async function insertUser(db, tenantId, fields = {}) {
 export async function insertAdmin(db, tenantId, fields = {}) {
   const n = next();
   const { rows } = await db.query(
-    `INSERT INTO dev.admin_users (tenant_id, cognito_sub, first_name, last_name, email, role, status, is_platform_admin)
-     VALUES ($1, $2, $3, $4, $5, $6, 'ACTIVE', $7) RETURNING *`,
+    // Admins have an authenticator app set up (A1.18) unless a test says { mfa: false }.
+    `INSERT INTO dev.admin_users (tenant_id, cognito_sub, first_name, last_name, email, role, status, is_platform_admin,
+       mfa_enabled_at)
+     VALUES ($1, $2, $3, $4, $5, $6, 'ACTIVE', $7, ${fields.mfa === false ? "NULL" : "now()"}) RETURNING *`,
     [
       fields.platform ? null : tenantId,
       fields.cognito_sub ?? randomUUID(),
