@@ -1,5 +1,6 @@
 const express = require("express");
 const cors = require("cors");
+const { createOriginCheck, corsOptions } = require("/opt/nodejs/utils/cors");
 const serverless = require("serverless-http");
 const { getDbPool } = require("/opt/nodejs/database/db");
 // Stop at cold start if ENVIRONMENT (the DB schema) is missing, rather than default to dev.
@@ -18,22 +19,9 @@ const getPool = async () => {
 
 const app = express();
 
-const ALLOWED_ORIGINS = new Set(["http://localhost:3009", "https://dev-admin.k2b.com.au", "https://admin.k2b.com.au"]);
-
-const corsOptions = {
-  origin: (origin, callback) => {
-    if (ALLOWED_ORIGINS.has(origin) || !origin) {
-      callback(null, true);
-    } else {
-      callback(new Error("Not allowed by CORS"));
-    }
-  },
-  credentials: true,
-  methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-  allowedHeaders: ["Content-Type", "X-Amz-Date", "Authorization", "X-Api-Key", "X-Amz-Security-Token"],
-};
-
-app.use(cors(corsOptions));
+// A1.15: allowed origins are the hosts in tenant_domains (@k2b/platform-lib cors), not a list kept here.
+// An unknown origin gets no CORS headers, so the browser blocks it; every route still checks its caller.
+app.use(cors(corsOptions(createOriginCheck({ schema: process.env.ENVIRONMENT, getPool }))));
 app.use(express.json());
 
 // Attach pool to request object
