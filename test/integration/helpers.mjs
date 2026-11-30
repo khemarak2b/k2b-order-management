@@ -12,14 +12,16 @@ export const FUNCTIONS = path.resolve(here, "../../amplify/backend/function");
 const LAYER = path.join(FUNCTIONS, "k2bordermanagementlayer/lib/nodejs");
 const STUBS = path.join(here, "stubs");
 
-// In Lambda, /opt/nodejs/... is the layer. Four things are stubbed instead:
+// In Lambda, /opt/nodejs/... is the layer. Five things are stubbed instead:
 // - database/db.js, so code gets the test database's pool rather than RDS credentials
 // - auditClient, so no request leaves the test (events are recorded in auditEvents)
+// - signedFetch, so no email is queued (requests are recorded in sentRequests)
 // - the generated *-aws-exports.js files, which CI doesn't have (they come from S3 at deploy time)
 // - the invoice handler's PDF and S3 packages, which the test install doesn't have
 const STUBBED = {
   "/opt/nodejs/database/db": "db.cjs",
   "/opt/nodejs/utils/auditClient": "auditClient.cjs",
+  "/opt/nodejs/utils/signedFetch": "signedFetch.cjs",
   "puppeteer-core": "unavailable.cjs",
   "@sparticuz/chromium": "unavailable.cjs",
   handlebars: "unavailable.cjs",
@@ -46,6 +48,7 @@ Module._resolveFilename = function (request, ...rest) {
 export const requireHandler = createRequire(path.join(FUNCTIONS, "_"));
 const requireHere = createRequire(import.meta.url);
 export const { auditEvents } = requireHere("./stubs/auditClient.cjs");
+export const { sentRequests } = requireHere("./stubs/signedFetch.cjs");
 const { usePool } = requireHere("./stubs/db.cjs");
 const exportsStub = requireHere("./stubs/aws-exports.cjs");
 const requireLayer = createRequire(path.join(LAYER, "_"));

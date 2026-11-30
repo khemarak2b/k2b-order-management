@@ -104,7 +104,7 @@ async function notifyCustomerOfOrderUpdate({
         trackingNumber: updatedOrder.tracking_number || null,
         trackingUrl: updatedOrder.tracking_url || null,
       },
-    });
+    }, { pool });
 
     logNotification("info", "queued", {
       orderId,

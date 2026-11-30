@@ -747,7 +747,7 @@ async function sendOrderCreatedNotification(orderResults, pool) {
         createdAt: formatAusDate(order.created_at),
         updatedAt: formatAusDate(order.updated_at),
       },
-    });
+    }, { pool });
   } finally {
     client.release();
   }

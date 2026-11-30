@@ -1,5 +1,6 @@
 const { k2bnotificationmanagement } = require("../k2b-notification-management-aws-exports");
 const { signedFetch } = require("/opt/nodejs/utils/signedFetch");
+const { tenantBranding } = require("/opt/nodejs/utils/branding");
 
 /**
  * Get notification API URL from configuration
@@ -21,8 +22,9 @@ function getNotificationApiUrl() {
  * @param {string} payload.subject - Email subject
  * @param {string} payload.template - Template name
  * @param {Object} payload.data - Template data
+ * @param {{ pool?: object }} [options] - with a pool, the tenant's branding is added as data.brand (A1.14)
  */
-async function sendNotification(payload) {
+async function sendNotification(payload, { pool } = {}) {
   const notificationApiUrl = getNotificationApiUrl();
 
   if (!payload.to) {
@@ -39,12 +41,14 @@ async function sendNotification(payload) {
     throw new Error("tenantId is required");
   }
 
+  const brand = pool ? await loadBrand(pool, payload.tenantId) : null;
+
   const message = {
     tenantId: payload.tenantId,
     to: payload.to,
     subject: payload.subject,
     template: payload.template,
-    data: payload.data || {},
+    data: { ...(payload.data || {}), ...(brand ? { brand } : {}) },
     ...(payload.messageGroupId ? { messageGroupId: payload.messageGroupId } : {}),
     ...(payload.messageDeduplicationId
       ? { messageDeduplicationId: payload.messageDeduplicationId }
@@ -91,6 +95,16 @@ async function sendNotification(payload) {
       }),
     );
     throw error;
+  }
+}
+
+/** The tenant's branding for the email, or null (the templates' defaults) if it can't be loaded. */
+async function loadBrand(pool, tenantId) {
+  try {
+    return await tenantBranding(pool, { schema: process.env.ENVIRONMENT, tenantId });
+  } catch (error) {
+    console.error(JSON.stringify({ component: "notification-api-client", event: "branding-failed", error: error.message }));
+    return null;
   }
 }
 

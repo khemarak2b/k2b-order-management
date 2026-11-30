@@ -1,6 +1,18 @@
 const invoiceDb = require("../db/invoices");
 const { formatResponse } = require("/opt/nodejs/utils/responseFormatter");
 const { toSnakeCase } = require("/opt/nodejs/utils/caseConverter");
+const { tenantBranding } = require("/opt/nodejs/utils/branding");
+
+/**
+ * The legal details an invoice prints: the tenant's, from its BRANDING configuration (A1.14), no longer
+ * the Lambda's COMPANY_* settings. Each invoice keeps a copy in company_details, so later changes don't
+ * rewrite invoices already issued.
+ */
+const tenantCompanyDetails = async (pool, tenantId) => {
+  const brand = await tenantBranding(pool, { schema: process.env.ENVIRONMENT, tenantId });
+  if (!brand) throw new Error("No tenant to invoice for");
+  return { ...brand.legal };
+};
 const { generateInvoicePDF } = require("../utils/pdfGenerator");
 const { uploadInvoicePDF, getInvoicePDFPresignedUrl } = require("../utils/s3Storage");
 const getInvoiceChangeLog = require("../db/invoices/read/getInvoiceChangeLog");
@@ -146,15 +158,7 @@ exports.generateInvoiceFromOrder = async (req, res) => {
       return res.status(400).json({ error: "Order ID is required" });
     }
 
-    // Get company details from environment variables
-    const companyDetails = {
-      name: process.env.COMPANY_NAME,
-      abn: process.env.COMPANY_ABN,
-      address: process.env.COMPANY_ADDRESS,
-      email: process.env.COMPANY_EMAIL,
-      phone: process.env.COMPANY_PHONE,
-      website: process.env.COMPANY_WEBSITE,
-    };
+    const companyDetails = await tenantCompanyDetails(req.pool, req.tenantId);
 
     // Fetch order and its items
     const order = await fetchOrderWithItems(req.pool, orderId, req.tenantId);
@@ -531,14 +535,7 @@ const regenerateInvoicePdf = async (pool, invoiceId, updatedBy, tenantId) => {
     return;
   }
 
-  const companyDetails = invoice.company_details || {
-    name: process.env.COMPANY_NAME,
-    abn: process.env.COMPANY_ABN,
-    address: process.env.COMPANY_ADDRESS,
-    email: process.env.COMPANY_EMAIL,
-    phone: process.env.COMPANY_PHONE,
-    website: process.env.COMPANY_WEBSITE,
-  };
+  const companyDetails = invoice.company_details || (await tenantCompanyDetails(pool, tenantId));
 
   const order = invoice.order_id ? await fetchOrderWithItems(pool, invoice.order_id, tenantId) : null;
 
