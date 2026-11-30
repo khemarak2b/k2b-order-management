@@ -6,6 +6,6 @@
     "test": "node --test --test-concurrency=1 \"test/integration/*.test.mjs\""
   },
   "devDependencies": {
-    "@k2b/db-migrations": "file:vendor/k2b-db-migrations-0.3.0.tgz"
+    "@k2b/db-migrations": "file:vendor/k2b-db-migrations-0.5.0.tgz"
   }
 }

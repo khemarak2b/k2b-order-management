@@ -631,7 +631,13 @@ exports.getPayments = async (req, res) => {
       return res.status(400).json({ error: "Order ID is required" });
     }
 
-    const payments = await orderDb.getPayments(req.pool, orderId, req.tenantId);
+    // A1.16: another tenant's order is a 404, like every other order route, not an empty list.
+    const order = await orderDb.getOrder(req.pool, orderId, req.tenantId);
+    if (!order) {
+      return res.status(404).json({ error: "Order not found" });
+    }
+
+    const payments = await orderDb.getPayments(req.pool, order.id, req.tenantId);
     res.json(formatResponse(payments || []));
   } catch (error) {
     console.error("[getPayments] Error:", error.message);
