@@ -42,7 +42,9 @@ const adminOnly = (req, res) => res.status(403).json({ error: "This action is no
 router.get("/user/:userId", view, access.requireSelf((req) => req.params.userId), orderController.getOrders);
 router.post("/", place, access.requireSelf((req) => req.body?.userId), orderController.createOrder);
 router.get("/number/:orderNumber", view, loadOrderByNumber, orderController.getOrderByNumber);
-router.put("/:id", place, loadOrder("id"), allowCustomerCancelOnly, orderController.updateOrder);
+// Cancelling needs both: the right to place orders, and to see this one. The last check sets the scope the order
+// is loaded in, so a wholesaler buyer cancels only their own (PO Q5, 1 Dec), not a colleague's.
+router.put("/:id", place, view, loadOrder("id"), allowCustomerCancelOnly, orderController.updateOrder);
 router.delete("/:id", adminOnly);
 router.get("/:id", view, loadOrder("id"), orderController.getOrder);
 
