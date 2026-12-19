@@ -60,12 +60,19 @@ const createOrder = async (pool, data, tenantId) => {
           -- Customer App charges. A pricing-profile override still wins.
           COALESCE(NULLIF(pv.wholesale_price, 0), NULLIF(p.wholesale_price, 0), pv.price) AS base_price,
           pv.currency_code,
-          pvp.override_price
+          -- P3.1: the override is a fixed line in the profile's current version (the published one in force now).
+          -- Rule lines (P3.3) are priced by the resolver (P3.6), not here.
+          CASE WHEN l.price_type = 'FIXED' THEN round(l.value, 2) END AS override_price
         FROM ${schema}.product_variants pv
         JOIN ${schema}.products p ON p.id = pv.product_id
-        LEFT JOIN ${schema}.pricing_profile_variant_prices pvp
-          ON pvp.variant_id = pv.id
-         AND pvp.profile_id = $2
+        LEFT JOIN LATERAL (
+          SELECT v.id
+          FROM ${schema}.price_profile_versions v
+          WHERE v.profile_id = $2 AND v.tenant_id = $3 AND v.status = 'PUBLISHED' AND v.effective_from <= now()
+          ORDER BY v.effective_from DESC, v.version_number DESC
+          LIMIT 1
+        ) cv ON true
+        LEFT JOIN ${schema}.price_profile_lines l ON l.version_id = cv.id AND l.variant_id = pv.id
         WHERE pv.id = $1 AND pv.tenant_id = $3
       `;
       const variantResult = await client.query(variantQuery, [variantId, pricing_profile_id || null, tenantId]);
