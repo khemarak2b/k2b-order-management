@@ -102,9 +102,10 @@ export async function insertAdmin(db, tenantId, fields = {}) {
   const n = next();
   const { rows } = await db.query(
     // Admins have an authenticator app set up (A1.18) unless a test says { mfa: false }.
+    // R2.13: HO staff have every permission set, as existing staff were given, unless a test says { permissionSets }.
     `INSERT INTO dev.admin_users (tenant_id, cognito_sub, first_name, last_name, email, role, status, is_platform_admin,
-       mfa_enabled_at)
-     VALUES ($1, $2, $3, $4, $5, $6, 'ACTIVE', $7, ${fields.mfa === false ? "NULL" : "now()"}) RETURNING *`,
+       mfa_enabled_at, permission_sets)
+     VALUES ($1, $2, $3, $4, $5, $6, 'ACTIVE', $7, ${fields.mfa === false ? "NULL" : "now()"}, $8) RETURNING *`,
     [
       fields.platform ? null : tenantId,
       fields.cognito_sub ?? randomUUID(),
@@ -113,6 +114,7 @@ export async function insertAdmin(db, tenantId, fields = {}) {
       `admin${n}@example.test`,
       fields.role ?? "ADMIN",
       Boolean(fields.platform),
+      fields.permissionSets ?? ((fields.role ?? "ADMIN") === "ADMIN" ? ["SALES", "WAREHOUSE", "FINANCE"] : []),
     ],
   );
   return rows[0];
