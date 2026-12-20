@@ -1,4 +1,5 @@
 const { getParameterStoreValueByKey } = require("./parameterStoreHelper");
+const { fillCustomerActor } = require("./auditActor");
 
 const DEFAULT_TIMEOUT_MS = 1500;
 const SENSITIVE_KEY_PATTERN =
@@ -109,6 +110,7 @@ const resolveAuditTenant = (eventPayload, req) => {
 };
 const emitAuditEvent = async (eventPayload, options = {}) => {
   eventPayload = { ...eventPayload, tenantId: resolveAuditTenant(eventPayload, options.req) };
+  eventPayload = await fillCustomerActor(eventPayload, options.req);
   const auditApiUrl = options.auditApiUrl || process.env.AUDIT_API_URL;
   const correlationId =
     eventPayload.correlationId ||
