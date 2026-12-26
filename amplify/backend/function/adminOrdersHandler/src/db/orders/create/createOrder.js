@@ -1,4 +1,5 @@
 const { assertSafeColumns } = require("/opt/nodejs/utils/sqlColumns");
+const { resolveProfilePrices, MISSING_PRICE, PRICE_UNAVAILABLE_REASONS } = require("/opt/nodejs/utils/pricing");
 
 const badRequest = (message) => Object.assign(new Error(message), { statusCode: 400 });
 
@@ -41,56 +42,49 @@ const createOrder = async (pool, data, tenantId) => {
       if (profile.rows.length === 0) throw badRequest("Pricing profile not found");
     }
 
+    const items = (order_items || []).map((item) => {
+      const variantId = Number(item.variant_id || item.variantId);
+      if (!variantId) throw new Error("Each order item must include a variant_id");
+      const quantity = Number(item.quantity);
+      if (!Number.isInteger(quantity) || quantity <= 0) throw new Error(`Invalid quantity for variant ${variantId}`);
+      return { item, variantId, quantity };
+    });
+
+    // P3.6: the resolver prices every line at the chosen profile's version in force now: fixed lines, % and $ rules,
+    // the version's default rule and quantity breaks (on the variant's total quantity in the order). A variant the
+    // profile doesn't price, or an order with no profile, is charged the catalogue price (D-24), as before.
+    const quantities = {};
+    for (const { variantId, quantity } of items) quantities[variantId] = (quantities[variantId] || 0) + quantity;
+    const resolved = new Map();
+    if (items.length > 0) {
+      const prices = await resolveProfilePrices(client, {
+        schema,
+        tenantId,
+        profileId: pricing_profile_id || null,
+        variantIds: items.map((i) => i.variantId),
+        quantities,
+        missing: MISSING_PRICE.BASE_PRICE,
+      });
+      for (const p of prices) resolved.set(p.variantId, p);
+    }
+    const { rows: variantRows } = items.length
+      ? await client.query(
+          `SELECT id, product_id, title FROM ${schema}.product_variants WHERE id = ANY($1::int[]) AND tenant_id = $2`,
+          [[...resolved.keys()], tenantId],
+        )
+      : { rows: [] };
+    const variants = new Map(variantRows.map((v) => [Number(v.id), v]));
+
     const enrichedItems = [];
 
-    for (const item of order_items || []) {
-      const variantId = item.variant_id || item.variantId;
-
-      if (!variantId) {
-        throw new Error("Each order item must include a variant_id");
-      }
-
-      const variantQuery = `
-        SELECT
-          pv.id,
-          pv.product_id,
-          pv.title,
-          -- D-24: the catalogue price is variant wholesale, then product wholesale,
-          -- then the Shopify price (zero counts as unset), the same rule the
-          -- Customer App charges. A pricing-profile override still wins.
-          COALESCE(NULLIF(pv.wholesale_price, 0), NULLIF(p.wholesale_price, 0), pv.price) AS base_price,
-          pv.currency_code,
-          -- P3.1: the override is a fixed line in the profile's current version (the published one in force now).
-          -- Rule lines (P3.3) are priced by the resolver (P3.6), not here.
-          CASE WHEN l.price_type = 'FIXED' THEN round(l.value, 2) END AS override_price
-        FROM ${schema}.product_variants pv
-        JOIN ${schema}.products p ON p.id = pv.product_id
-        LEFT JOIN LATERAL (
-          SELECT v.id
-          FROM ${schema}.price_profile_versions v
-          WHERE v.profile_id = $2 AND v.tenant_id = $3 AND v.status = 'PUBLISHED' AND v.effective_from <= now()
-          ORDER BY v.effective_from DESC, v.version_number DESC
-          LIMIT 1
-        ) cv ON true
-        LEFT JOIN ${schema}.price_profile_lines l ON l.version_id = cv.id AND l.variant_id = pv.id
-        WHERE pv.id = $1 AND pv.tenant_id = $3
-      `;
-      const variantResult = await client.query(variantQuery, [variantId, pricing_profile_id || null, tenantId]);
-
-      if (variantResult.rows.length === 0) {
+    for (const { item, variantId, quantity } of items) {
+      const price = resolved.get(variantId);
+      const variant = variants.get(variantId);
+      if (!variant || price.reason === PRICE_UNAVAILABLE_REASONS.NOT_FOUND) {
         throw badRequest(`Product variant ${variantId} not found`);
       }
-
-      const variant = variantResult.rows[0];
-      const resolvedPrice =
-        variant.override_price !== null && variant.override_price !== undefined
-          ? Number(variant.override_price)
-          : Number(variant.base_price);
-      const quantity = Number(item.quantity);
-
-      if (!Number.isInteger(quantity) || quantity <= 0) {
-        throw new Error(`Invalid quantity for variant ${variantId}`);
-      }
+      if (!price.available) throw badRequest(`Variant ${variantId} has no valid price on this profile`);
+      const resolvedPrice = Number(price.price);
 
       enrichedItems.push({
         tenant_id: tenantId,
@@ -104,7 +98,7 @@ const createOrder = async (pool, data, tenantId) => {
         quantity,
         price: resolvedPrice,
         currency_code:
-          item.currency_code || item.currencyCode || variant.currency_code || orderSeed.currency_code || "AUD",
+          item.currency_code || item.currencyCode || price.currencyCode || orderSeed.currency_code || "AUD",
         line_total: resolvedPrice * quantity,
       });
     }

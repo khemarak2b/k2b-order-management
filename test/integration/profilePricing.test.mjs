@@ -72,6 +72,41 @@ test("the profile's current version prices the order; drafts and later versions 
   assert.deepEqual(await order(t, user, variant.id, null), { subtotal: 40, price: 20 });
 });
 
+test("P3.6: rule lines, the default rule and quantity breaks are charged through the resolver", async () => {
+  const t = await createTenant(db, "C");
+  const admin = await insertAdmin(db, t, { role: "SUPER_ADMIN" });
+  const user = await insertUser(db, t);
+  const { variant: ruled } = await insertVariant(db, t, { price: "10.00" });
+  const { variant: defaulted } = await insertVariant(db, t, { price: "20.00" });
+  const { variant: bulk } = await insertVariant(db, t, { price: "20.00" });
+  const profile = await one(
+    `INSERT INTO dev.pricing_profiles (tenant_id, name, created_by_admin_id) VALUES ($1, 'Rules', $2) RETURNING id`,
+    [t, admin.id],
+  );
+  const v = await one(
+    `INSERT INTO dev.price_profile_versions (tenant_id, profile_id, version_number, status, effective_from, published_at,
+       default_adjustment_type, default_adjustment_value)
+     VALUES ($1, $2, 1, 'PUBLISHED', '2026-01-01', '2026-01-01', 'PERCENT', 5) RETURNING id`,
+    [t, profile.id],
+  );
+  const line = async (variantId, type, value) =>
+    one(
+      `INSERT INTO dev.price_profile_lines (tenant_id, version_id, variant_id, price_type, value) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+      [t, v.id, variantId, type, value],
+    );
+  await line(ruled.id, "PERCENT", "7.25");
+  const bulkLine = await line(bulk.id, "FIXED", "18.00");
+  await db.query(
+    `INSERT INTO dev.price_profile_breaks (tenant_id, line_id, min_qty, price_type, value) VALUES ($1, $2, 2, 'FIXED', 17.50)`,
+    [t, bulkLine.id],
+  );
+
+  // order() buys 2 of each: 10.00 + 7.25% = 10.725 -> 10.73; 20.00 + 5% = 21.00; 2 units reach the 17.50 break.
+  assert.deepEqual(await order(t, user, ruled.id, profile.id), { subtotal: 21.46, price: 10.73 });
+  assert.deepEqual(await order(t, user, defaulted.id, profile.id), { subtotal: 42, price: 21 });
+  assert.deepEqual(await order(t, user, bulk.id, profile.id), { subtotal: 35, price: 17.5 });
+});
+
 test("a profile with no published version yet charges the catalogue price", async () => {
   const t = await createTenant(db, "B");
   const admin = await insertAdmin(db, t, { role: "SUPER_ADMIN" });
