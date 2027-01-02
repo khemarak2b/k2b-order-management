@@ -20,6 +20,12 @@ beforeEach(async () => {
   await db.reset();
   tenant = await createTenant(db, "KHEMARA");
   otherTenant = await createTenant(db, "OTHER");
+  // These customers have no price profile. With base prices for missing ones (D-23) they pay the D-24 base price,
+  // which these storage tests check against; buyer profiles are buyerCheckout.test.mjs's job.
+  await db.query(
+    `INSERT INTO dev.tenant_settings (tenant_id, missing_price_behaviour) VALUES ($1, 'BASE_PRICE'), ($2, 'BASE_PRICE')`,
+    [tenant, otherTenant],
+  );
 });
 
 const order = (user, items, extra = {}) => ({

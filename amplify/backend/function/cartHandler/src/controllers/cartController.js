@@ -6,6 +6,7 @@ const {
   buildCartItemChanges,
   findCartItem,
 } = require("../audit/cartAudit");
+const { priceCart } = require("../cartPricing");
 
 exports.getCart = async (req, res) => {
   try {
@@ -21,7 +22,12 @@ exports.getCart = async (req, res) => {
       return res.status(404).json({ error: "Cart not found" });
     }
 
-    res.json(formatResponse(cart));
+    // P3.11: priced now for the buyer, as checkout will charge them.
+    const priced = await priceCart(req.pool, cart, {
+      tenantId: req.tenantId,
+      buyerOrgId: req.actor?.organisation?.id || null,
+    });
+    res.json(formatResponse(priced));
   } catch (error) {
     console.error(error);
     res.status(error.status || 500).json({ error: error.status ? error.message : "Internal server error" });

@@ -105,7 +105,8 @@ exports.createOrder = async (req, res) => {
       order_items: finalOrderItems.map((item) => toSnakeCase(item)),
     };
 
-    const result = await orderDb.createOrder(req.pool, order, req.tenantId);
+    // P3.11: priced for the buyer's organisation, as the catalogue showed them.
+    const result = await orderDb.createOrder(req.pool, order, req.tenantId, req.actor.organisation?.id || null);
 
     // Send order confirmation email
     try {
@@ -134,7 +135,7 @@ exports.createOrder = async (req, res) => {
     res.status(201).json(formatResponse(result));
   } catch (error) {
     if (error.statusCode) {
-      return res.status(error.statusCode).json({ error: error.message });
+      return res.status(error.statusCode).json({ error: error.message, ...(error.code && { code: error.code }) });
     }
 
     console.error("[createOrder] Error:", error.message, error.stack);
